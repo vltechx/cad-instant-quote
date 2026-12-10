@@ -1,0 +1,10 @@
+# Dev and test packages. Not shipped to Lambda.
+-r requirements.txt
+pytest==9.2.0
+httpx2==2.16.2  # used by FastAPI's TestClient
+mypy==2.4.1  # static type checks, like tsc --noEmit
+moto[s3,sqs,dynamodb]==5.2.7  # fake AWS in memory, for testing the boto3 wrappers
+pytest-cov==7.1.0  # coverage report: make coverage
+pyyaml==6.0.4  # tests/test_template.py reads template.yaml (also pulled in by moto)
+types-PyYAML==6.0.12.20261206  # type information for PyYAML
+boto3-stubs[s3,sqs,dynamodb]==1.44.21  # type information for boto3 clients

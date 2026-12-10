@@ -1,0 +1,19 @@
+# Default options for the `sam` CLI, so plain `sam build` / `sam deploy` do the right thing.
+# Parameters (ClientOrigins, DevTokens) are passed by `make deploy`, so no tokens live in this file.
+version = 0.1
+
+[default.build.parameters]
+use_container = true  # compile numpy & co. inside a Lambda-like Linux container, not on macOS
+cached = true
+
+[default.deploy.parameters]
+stack_name = "cad-instant-quote"
+resolve_s3 = true  # let SAM create/manage the S3 bucket that holds the uploaded code
+capabilities = "CAPABILITY_IAM"  # allow SAM to create the functions' IAM roles
+confirm_changeset = true  # show what will change in AWS and ask before applying
+s3_prefix = "cad-instant-quote"
+region = "us-east-2"
+image_repositories = []
+
+[default.global.parameters]
+region = "us-east-2"

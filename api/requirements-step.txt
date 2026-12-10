@@ -1,0 +1,4 @@
+# Optional: STEP (.step/.stp) support for the DFM worker (phase 9). About 700 MB installed.
+# Install with `make install-step`. Same versions as test-gen-agent/step-analyzer.
+build123d==0.13.0             # Python CAD library: read STEP, inspect faces, tessellate
+cadquery-ocp-novtk==8.0.1.1.0  # OCP = Python bindings for the Open CASCADE kernel that build123d runs on

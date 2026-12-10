@@ -1,0 +1,32 @@
+# Secrets and local config: never commit these. Only the .env.example templates are tracked.
+.env*
+!.env.example
+samconfig.local.toml
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# AWS SAM build output
+.aws-sam/
+
+# Node / client
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+
+# Logs
+*.log
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/

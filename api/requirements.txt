@@ -1,0 +1,9 @@
+# Runtime packages (what Lambda needs). Pinned to the versions used in part-analyzer-api.
+fastapi==0.165.0
+pydantic==2.14.4
+uvicorn[standard]==0.54.0
+mangum==0.22.0
+python-multipart==0.0.34  # form uploads; the local upload endpoint (phase 2) mimics S3's pre-signed POST form
+trimesh==5.2.2
+numpy==2.5.5
+boto3==1.44.22  # AWS SDK (S3, SQS, DynamoDB). Lambda has one built in, but pinning keeps local and cloud the same

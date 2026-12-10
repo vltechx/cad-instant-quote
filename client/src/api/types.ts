@@ -1,0 +1,127 @@
+// Types mirror ../api/app/models.py. Keep the two in sync by hand.
+// (A bigger project would generate these from the API's OpenAPI schema at /openapi.json.)
+
+export type Material = 'PA12' | 'RESIN';
+export type Process = 'SLS' | 'SLA';
+export type Severity = 'error' | 'warning';
+export type WarningCode = 'EXCEEDS_BUILD_VOLUME' | 'NOT_WATERTIGHT';
+export type FileStatus = 'awaiting_upload' | 'uploaded' | 'analyzing' | 'analyzed' | 'failed';
+export type QuoteStatus = 'processing' | 'ready' | 'failed' | 'expired';
+
+/** [x, y, z] in millimetres. */
+export type Vector3 = [number, number, number];
+
+export interface BoundingBox {
+  min: Vector3;
+  max: Vector3;
+  size: Vector3;
+}
+
+export interface DfmWarning {
+  code: WarningCode;
+  severity: Severity; // "error" = no quote; "warning" = may cause problems
+  message: string;
+}
+
+export interface Analysis {
+  volume_mm3: number;
+  surface_area_mm2: number;
+  bounding_box: BoundingBox;
+  watertight: boolean;
+  triangle_count: number;
+  warnings: DfmWarning[];
+  source_format?: 'stl' | 'step';
+  hole_count?: number | null;
+}
+
+/** 201 from POST /v1/files. */
+export interface CreateFileResponse {
+  file_id: string;
+  status: FileStatus;
+  upload_url: string;
+  upload_method: 'POST';
+  upload_fields: Record<string, string>;
+  expires_at: string;
+}
+
+/** 200 from GET /v1/files/{id}. */
+export interface FileResponse {
+  file_id: string;
+  name: string;
+  size_bytes: number;
+  content_type: string;
+  status: FileStatus;
+  created_at: string;
+  updated_at: string;
+  sha256: string | null;
+  dfm_version: string | null;
+  analysis: Analysis | null;
+  error: string | null;
+}
+
+/** A FAKE price for one file. Invented rates, for learning only. */
+export interface Quote {
+  is_fake: true;
+  disclaimer: string;
+  material: Material;
+  material_name: string;
+  quantity: number;
+  volume_cm3: number;
+  usd_per_cm3: number;
+  unit_price_usd: number;
+  setup_fee_usd: number;
+  total_usd: number;
+  lead_time_days: number;
+}
+
+export interface CreateQuoteRequest {
+  file_ids: string[];
+  material: Material;
+  process: Process;
+  quantity: number;
+}
+
+/** 202 from POST /v1/quotes. */
+export interface CreateQuoteResponse {
+  quote_id: string;
+  status: QuoteStatus;
+  status_url: string;
+}
+
+export interface QuoteLine {
+  file_id: string;
+  file_name: string;
+  quote: Quote;
+}
+
+export interface FileWarning extends DfmWarning {
+  file_id: string;
+}
+
+/** 200 from GET /v1/quotes/{id}. Prices are null until status is "ready". */
+export interface QuoteResponse {
+  quote_id: string;
+  status: QuoteStatus;
+  file_ids: string[];
+  material: Material;
+  process: Process;
+  quantity: number;
+  created_at: string;
+  is_fake: true;
+  disclaimer: string;
+  unit_price_usd: number | null;
+  total_usd: number | null;
+  lead_time_days: number | null;
+  lines: QuoteLine[];
+  warnings: FileWarning[];
+  valid_until: string | null;
+  dfm_version: string | null;
+  error: string | null;
+}
+
+export const MATERIALS: { value: Material; label: string; process: Process }[] = [
+  { value: 'PA12', label: 'Nylon PA12', process: 'SLS' },
+  { value: 'RESIN', label: 'Standard resin', process: 'SLA' },
+];
+export const MIN_QUANTITY = 1;
+export const MAX_QUANTITY = 1000;

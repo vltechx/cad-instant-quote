@@ -1,0 +1,39 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]  # lets tests `import app...` when pytest runs from this folder
+addopts = "-ra --strict-markers"  # short summary of skips/failures; typo'd markers are errors
+markers = [
+    "unit: pure functions, no app or I/O (make test-unit)",
+    "integration: API routes, workers and AWS wrappers (moto) with in-memory store and queues (make test-integration)",
+    "e2e: the whole flow, register to ready quote, in local mode (make test-e2e)",
+]
+filterwarnings = [
+    # Mangum 0.22 calls asyncio.get_event_loop() internally; harmless, not our code.
+    "ignore:There is no current event loop:DeprecationWarning:mangum.*",
+    # FastAPI's telemetry module imports a deprecated OpenTelemetry path; not our code.
+    "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
+]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true                 # every function needs type hints; like "strict": true in tsconfig.json
+plugins = ["pydantic.mypy"]
+files = ["app", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["trimesh.*", "mangum.*", "moto.*", "build123d.*", "OCP.*"]
+ignore_missing_imports = true  # these libraries ship without type information
+
+[[tool.mypy.overrides]]
+# Copied unchanged from part-analyzer-api / step-analyzer; numpy, trimesh and build123d are loosely typed.
+module = ["app.analysis", "app.step_analyzer", "tests.test_analysis", "test_analysis"]
+disable_error_code = ["no-any-return", "no-untyped-call", "arg-type", "type-arg", "union-attr"]
+
+[tool.coverage.run]
+source = ["app"]   # measure the app, not the tests
+branch = true      # count both sides of every if, not just lines
+
+[tool.coverage.report]
+skip_empty = true
+show_missing = true
+exclude_also = ["if TYPE_CHECKING:", "\\.\\.\\.$"]  # type-only imports and Protocol stubs
