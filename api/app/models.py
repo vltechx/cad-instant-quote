@@ -86,6 +86,10 @@ MATERIAL_PROCESS: dict[Material, Process] = {"PA12": "SLS", "RESIN": "SLA"}
 
 MAX_FILES_PER_QUOTE = 10
 MAX_QUANTITY = 1000
+MAX_ID_LENGTH = 64  # real IDs are 36 characters ("fil_" + 32 hex); DynamoDB rejects keys over 2 KB with a 500
+
+# A file or quote ID sent by the client. Too long is 422; the right length but unknown is still 404.
+ResourceId = Annotated[str, Field(min_length=1, max_length=MAX_ID_LENGTH)]
 
 
 class CreateFileRequest(BaseModel):
@@ -152,7 +156,7 @@ class CreateQuoteRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    file_ids: list[str] = Field(min_length=1, max_length=MAX_FILES_PER_QUOTE, examples=[["fil_3f2a9c..."]])
+    file_ids: list[ResourceId] = Field(min_length=1, max_length=MAX_FILES_PER_QUOTE, examples=[["fil_3f2a9c..."]])
     material: Material = Field(examples=["PA12"])
     process: Process = Field(description="SLS for PA12, SLA for RESIN.", examples=["SLS"])
     quantity: int = Field(ge=1, le=MAX_QUANTITY, description="Parts per file.", examples=[1])

@@ -18,7 +18,7 @@ from moto import mock_aws
 from app.common import utcnow
 from app.config import Settings
 from app.main import create_app
-from app.models import Analysis, BoundingBox, IdempotencyRecord
+from app.models import Analysis, BoundingBox, FileRecord, IdempotencyRecord
 from app.queues import SqsQueue
 from app.services import Services
 from app.storage import S3Storage
@@ -155,6 +155,19 @@ def test_quote_records_get_a_ttl(aws: Settings) -> None:
     item = boto3.client("dynamodb").get_item(TableName="quotes", Key={"pk": {"S": quote_id}})["Item"]
 
     assert int(item["expires_at"]["N"]) > utcnow().timestamp()
+
+
+
+def test_file_records_expire_30_days_after_registration(aws: Settings) -> None:
+    """The files table's TTL, counted from registration: status updates must not push it back."""
+    app = create_app(aws)
+    file_id = full_upload(TestClient(app), app.state.services, aws)  # registered, then updated twice
+
+    item = boto3.client("dynamodb").get_item(TableName="files", Key={"pk": {"S": file_id}})["Item"]
+    record = FileRecord.model_validate_json(item["body"]["S"])
+
+    assert record.status == "analyzed"
+    assert int(item["expires_at"]["N"]) == int((record.created_at + timedelta(days=30)).timestamp())
 
 
 def full_upload(client: TestClient, services: Services, aws: Settings) -> str:

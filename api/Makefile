@@ -6,7 +6,7 @@ PY     := $(VENV)/bin/python
 PYTHON ?= python3.12  # Lambda runs 3.12, so develop on the same version
 PORT   ?= 8000
 
--include .env  # optional; deploy reads AWS_DEV_TOKENS and CLIENT_ORIGINS from it
+-include .env  # optional; deploy reads AWS_DEV_TOKENS, CLIENT_ORIGINS and ALARM_EMAIL from it
 CLIENT_ORIGINS ?= http://localhost:5173
 RESERVED_CONCURRENCY ?= 2
 
@@ -57,7 +57,8 @@ build:  ## Build for Lambda (needs Docker running)
 
 deploy: test build  ## Test, build, then deploy to AWS (shows the change set and asks first)
 	@test -n "$(AWS_DEV_TOKENS)" || { echo "Set AWS_DEV_TOKENS in .env first (run: make tokens)."; exit 1; }
-	sam deploy --parameter-overrides 'ClientOrigins=$(CLIENT_ORIGINS)' 'DevTokens=$(AWS_DEV_TOKENS)' 'ReservedConcurrency=$(RESERVED_CONCURRENCY)'
+	@test -n "$(ALARM_EMAIL)" || echo "Note: ALARM_EMAIL is not set in .env, so the alarms will notify no one."
+	sam deploy --parameter-overrides 'ClientOrigins=$(CLIENT_ORIGINS)' 'DevTokens=$(AWS_DEV_TOKENS)' 'ReservedConcurrency=$(RESERVED_CONCURRENCY)' $(if $(ALARM_EMAIL),'AlarmEmail=$(ALARM_EMAIL)')
 
 delete:  ## Remove the whole AWS stack
 	sam delete

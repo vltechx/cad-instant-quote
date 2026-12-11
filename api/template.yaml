@@ -21,10 +21,18 @@ Parameters:
     Type: Number
     Default: 2
     MinValue: 0
-    Description: Max parallel copies of the API Lambda. 0 = no reservation (use this if your account's concurrency limit is only 10).
+    Description: >
+      Max parallel copies of the API Lambda and of the upload trigger (each). 0 = no reservation (use this
+      if your account's concurrency limit is only 10). The two SQS workers are capped by their triggers instead.
+  AlarmEmail:
+    Type: String
+    NoEcho: true                    # keeps the address out of the console and describe-stacks output
+    Default: ""
+    Description: Email for alarm notifications (confirm the subscription email AWS sends). Empty = alarms with no one notified.
 
 Conditions:
   ReserveConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
 
 Globals:
   Function:
@@ -130,6 +138,7 @@ Resources:
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
       KeySchema: [{AttributeName: pk, KeyType: HASH}]       # file_id
+      TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}   # file records deleted after 30 days
   QuotesTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -184,6 +193,9 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Handler: app.workers.on_file_uploaded.lambda_handler
+      # S3 invokes this on every upload, outside API Gateway's throttle. Capped like the API; S3 events
+      # over the cap are not lost: Lambda retries asynchronous events for up to 6 hours.
+      ReservedConcurrentExecutions: !If [ReserveConcurrency, !Ref ReservedConcurrency, !Ref AWS::NoValue]
       Policies:
         - Statement:
             - Effect: Allow
@@ -250,6 +262,93 @@ Resources:
             FunctionResponseTypes: [ReportBatchItemFailures]
             ScalingConfig:
               MaximumConcurrency: 2
+
+  # ---------------------------------------------------------------- alarms (5 of the 10 free standard alarms; one free SNS topic)
+  # They catch what throttling can't: throttling limits the rate (5 req/s), not the monthly total.
+  AlertsTopic:
+    Type: AWS::SNS::Topic           # unencrypted on purpose: CloudWatch can't publish to a topic using the AWS-managed SNS key
+  AlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties:
+      TopicArn: !Ref AlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlarmEmail
+
+  ApiRequestsHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: More than 3000 API requests in an hour. A demo uses far fewer; someone may be hammering the API.
+      Namespace: AWS/ApiGateway
+      MetricName: Count
+      Dimensions: [{Name: ApiId, Value: !Ref ServerlessHttpApi}]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 3000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  ApiClientErrorsHighAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: More than 300 4xx responses in 5 minutes, such as 429 (throttled) or 401 (token guessing).
+      Namespace: AWS/ApiGateway
+      MetricName: 4xx
+      Dimensions: [{Name: ApiId, Value: !Ref ServerlessHttpApi}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 300
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  ApiServerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: 5 or more 5xx responses in 5 minutes (a bug, or the API Lambda hitting its concurrency cap).
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions: [{Name: ApiId, Value: !Ref ServerlessHttpApi}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  FileDeadLetterQueueAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A file failed analysis 3 times and is parked in the file DLQ.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt FileDeadLetterQueue.QueueName}]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching  # idle queues stop sending metrics; that means empty, not broken
+      AlarmActions: [!Ref AlertsTopic]
+
+  QuoteDeadLetterQueueAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A quote failed pricing 3 times and is parked in the quote DLQ.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt QuoteDeadLetterQueue.QueueName}]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
 
   # ---------------------------------------------------------------- logs expire instead of being kept (and billed) forever
   ApiLogGroup:

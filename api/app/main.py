@@ -10,14 +10,16 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from mangum import Mangum
 
 from app import files, local_upload, quotes, ws
 from app.config import Settings
 from app.logs import CORRELATION_HEADER, accept_correlation_id, configure_logging, correlation_id_var
-from app.services import build_services
+from app.services import LOCAL_UPLOAD_PATH, build_services
 
 CLIENT_DEV_ORIGIN = "http://localhost:5173"  # the React plugin simulator's Vite dev server
+MAX_BODY_BYTES = 64 * 1024  # the biggest real body (a quote with 10 file IDs) is under 1 KB
 
 
 def allowed_origins(extra: str) -> list[str]:
@@ -40,6 +42,24 @@ async def correlation_id_middleware(request: Request, call_next: Callable[[Reque
         correlation_id_var.reset(token)
     response.headers[CORRELATION_HEADER] = correlation_id
     return response
+
+
+async def body_too_large(request: Request) -> bool:
+    """True if the body is over MAX_BODY_BYTES. Trusts Content-Length when sent; otherwise (a chunked
+    body) reads it. On Lambda the body is already in memory, so reading costs nothing extra."""
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        return not declared.isdigit() or int(declared) > MAX_BODY_BYTES
+    return len(await request.body()) > MAX_BODY_BYTES  # Starlette replays the body to the route
+
+
+async def body_size_middleware(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    """Answer 413 to big bodies before FastAPI parses them or checks the token, so an anonymous caller
+    can't make the Lambda parse megabytes of JSON just to get a 401. The local-only upload endpoint
+    is exempt: it carries the file itself (in aws mode the file goes straight to S3)."""
+    if request.url.path != LOCAL_UPLOAD_PATH and await body_too_large(request):
+        return JSONResponse(status_code=413, content={"detail": f"Request body is larger than {MAX_BODY_BYTES // 1024} KB."})
+    return await call_next(request)
 
 
 @asynccontextmanager
@@ -74,6 +94,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.allowed_origins = allowed_origins(settings.allowed_origins)
 
+    # Middleware added later runs earlier. Order of a request: CORS → correlation ID → body size → route,
+    # so even a 413 carries the correlation ID and CORS headers.
+    app.middleware("http")(body_size_middleware)
     app.middleware("http")(correlation_id_middleware)
     # Added last, so it runs first: even error responses get CORS headers.
     app.add_middleware(

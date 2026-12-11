@@ -110,6 +110,11 @@ yet, 422 validation or idempotency mismatch. Interactive docs at `/docs` when ru
 - **Polling on AWS, WebSocket locally.** API Gateway HTTP APIs don't do WebSockets, so on AWS the
   client polls with backoff (the same `GET` is the fallback everywhere). An API Gateway WebSocket API
   is the documented next step.
+- **Abuse and cost limits.** Throttling caps the rate, not the monthly total, so there are several
+  layers: the API is throttled to 5 req/s (burst 10) on every route; the API Lambda and the upload
+  trigger have reserved concurrency and each worker is capped at 2 by its SQS trigger; bodies over
+  64 KB get 413 before parsing or the token check; IDs over 64 characters get 422; and five
+  CloudWatch alarms (request volume, 4xx, 5xx, each DLQ) email you through SNS. All within the free tier.
 - **No Redis, on purpose.** A real system would cache analyses in Redis, but ElastiCache isn't
   serverless and bills while idle. The store sits behind an interface, so Redis could go in front later.
 
@@ -151,6 +156,7 @@ Docker (SAM builds inside a Lambda-like container) and Python 3.12.
 ```bash
 cd api
 make tokens >> .env     # random bearer tokens for the cloud API (.env is never committed)
+echo 'ALARM_EMAIL=you@example.com' >> .env   # optional: where alarms send email (confirm the first one)
 make deploy             # tests, sam build, then sam deploy (shows the change set and asks first)
 make delete             # removes everything again
 ```
@@ -159,17 +165,21 @@ Then point the client at it in `client/.env.local` (never committed), using the 
 your tokens: see [client/.env.example](client/.env.example).
 
 **What it creates** in us-east-2 (change it in `samconfig.toml`):
-- an HTTP API (throttled to 5 req/s, burst 10);
-- four arm64 Lambdas, each with its own least-privilege role and a 14-day log group;
+- an HTTP API (throttled to 5 req/s, burst 10, on every route);
+- four arm64 Lambdas, each with its own least-privilege role and a 14-day log group. The API and the
+  upload trigger have reserved concurrency (2 each); the two workers are capped at 2 by their SQS triggers;
 - one private S3 bucket (encrypted, public access blocked, HTTPS only, uploads deleted after 1 day);
 - two SQS queues, each with a dead-letter queue;
-- four on-demand DynamoDB tables (with TTL).
+- four on-demand DynamoDB tables (TTL deletes files and quotes after 30 days, idempotency keys after 24 hours);
+- five CloudWatch alarms and one SNS topic: more than 3,000 requests in an hour, a burst of 4xx
+  (throttled or bad tokens), any run of 5xx, and a message in either DLQ. Five of the ten free alarms.
 
 **Expected cost: under $1/month while idle**, and a few dollars at most with regular testing. The only
 steady cost is the SQS triggers polling while idle, roughly 0.6–1M requests a month per queue against
 1M free; Lambda, API Gateway and DynamoDB are pay per request. **Tip:** before deploying, create a $5
 monthly budget alarm (Billing → Budgets) with email alerts at 80% and 100%. If your account's Lambda
-concurrency limit is only 10, use `make deploy RESERVED_CONCURRENCY=0`.
+concurrency limit is only 10, use `make deploy RESERVED_CONCURRENCY=0` (AWS keeps 100 unreserved,
+so the two reservations need a limit of at least 104).
 
 I deployed it to my own account to smoke-test it. Prices, cache hits, tenant 404s and idempotent
 retries matched the local run. There's no public demo.
@@ -178,8 +188,8 @@ retries matched the local run. There's no public demo.
 
 | Level | Command | What it covers |
 |---|---|---|
-| Unit | `make test-unit` | Geometry (volume, bounding box, watertight, build-volume fit), pricing, request validation, the auth token parser, hashing and the analysis key, idempotency claims, storage keys, correlation IDs, the SAM template's DLQ and bucket settings |
-| Integration | `make test-integration` | Every API route with the in-memory store and queues; the upload handler and both workers (dedupe, re-queue, dead letters, duplicates); notifications and signed webhooks; the AWS wrappers against `moto` (pre-signed POST policy, SQS, DynamoDB conditional writes and TTL) |
+| Unit | `make test-unit` | Geometry (volume, bounding box, watertight, build-volume fit), pricing, request validation, the auth token parser, hashing and the analysis key, idempotency claims, storage keys, correlation IDs, the SAM template's DLQ, bucket, concurrency, TTL and alarm settings |
+| Integration | `make test-integration` | Every API route with the in-memory store and queues; request size (413) and ID length (422) limits, also through the Lambda handler; the upload handler and both workers (dedupe, re-queue, dead letters, duplicates); notifications and signed webhooks; the AWS wrappers against `moto` (pre-signed POST policy, SQS, DynamoDB conditional writes and TTL) |
 | End-to-end (API) | `make test-e2e` | The whole flow in local mode: register → upload → storage event → DFM worker → analyzed → POST quote → quote worker → ready, with one correlation ID followed through both queues and every log line |
 | End-to-end (browser) | `cd client && npm run test:e2e` | Playwright starts the API and the client, picks `cube_10mm.stl` in a real browser and waits for $25.30 |
 | Client types | `cd client && npm run typecheck` | Strict TypeScript for the app and the browser test |
@@ -199,14 +209,15 @@ This is a teaching-sized system, not a product. The main gaps:
 - **Push on AWS:** the client polls. An API Gateway WebSocket API would push `quote.ready`.
 - **Big files:** a single pre-signed POST, capped at 50 MB. Large assemblies need multipart,
   resumable uploads.
-- **Abuse limits:** one global API throttle. A real system would add per-partner rate limits and quotas.
+- **Abuse limits:** one global API throttle shared by everyone, plus concurrency caps and request
+  limits. A real system would add per-partner rate limits and quotas.
 - **STEP on AWS:** the deployed DFM worker handles STL. STEP needs the worker as a container-image
   Lambda (Open CASCADE is too big for a zip). The Dockerfile and steps are in
   [docs/architecture.md](docs/architecture.md#step-support-zip-vs-image-lambda).
 - **Audit and data handling:** a real system would add CloudTrail data events, an audit log, and a
   per-customer retention policy for CAD files (they're IP), plus malware scanning of uploads.
 - **Scale-out:** a real system would run heavy geometry kernels on ECS/EKS workers scaled by queue
-  length, and alarm on DLQ depth.
+  length.
 - **Pricing:** invented rates (a setup fee plus volume × rate × quantity). Real pricing depends on
   machines, nesting, materials and demand.
 

@@ -10,12 +10,13 @@ Two separate interfaces on purpose:
 """
 
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Protocol, TypeVar
 
 from botocore.exceptions import ClientError
 from pydantic import BaseModel
 
+from app.config import FILE_RETENTION_DAYS
 from app.models import Analysis, FileRecord, IdempotencyRecord, QuoteRecord
 
 if TYPE_CHECKING:
@@ -139,7 +140,8 @@ class DynamoStore:
         self._idempotency = DynamoTable(client, idempotency_table)
 
     def put_file(self, record: FileRecord) -> None:
-        self._files.put(record.file_id, record)
+        # Counted from registration, so later status updates don't push the deletion back.
+        self._files.put(record.file_id, record, expires_at=record.created_at + timedelta(days=FILE_RETENTION_DAYS))
 
     def get_file(self, file_id: str) -> FileRecord | None:
         return self._files.get(file_id, FileRecord)

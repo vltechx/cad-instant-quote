@@ -210,4 +210,5 @@ ECR repository (`sam deploy --resolve-image-repos`). Locally, `make install-step
   so a crash between the two can't leave a key pointing at nothing.
 - **Real pricing**: machine capacity, nesting, material stock, a pricing service with its own versions.
 - **OpenAPI-generated client types** instead of hand-written TypeScript mirrors.
-- **Observability**: X-Ray traces, CloudWatch alarms on DLQ depth and error rates, dashboards.
+- **Observability**: X-Ray traces and dashboards. (The template already has alarms on request volume,
+  4xx/5xx and DLQ depth.)

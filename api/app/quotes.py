@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from app.auth import Caller, CallerDep
 from app.common import canonical_hash, new_id, utcnow
 from app.config import IDEMPOTENCY_TTL_SECONDS, QUOTE_RETENTION_DAYS
-from app.files import NOT_FOUND, get_owned_file
+from app.files import NOT_FOUND, IdPath, get_owned_file
 from app.logs import correlation_id_var
 from app.models import CreateQuoteRequest, CreateQuoteResponse, FileRecord, IdempotencyRecord, QuoteRecord, QuoteResponse
 from app.pricing import DISCLAIMER
@@ -120,6 +120,6 @@ def create_quote(
 
 
 @router.get("/{quote_id}", responses={404: {"description": "No such quote, or it belongs to another tenant."}})
-def get_quote(quote_id: str, caller: CallerDep, services: ServicesDep) -> QuoteResponse:
+def get_quote(quote_id: IdPath, caller: CallerDep, services: ServicesDep) -> QuoteResponse:
     """Status of a quote, with the FAKE price, lead time and DFM warnings once ready. Also the polling fallback."""
     return get_owned_quote(services.store, quote_id, caller).to_response(utcnow())

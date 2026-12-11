@@ -160,6 +160,10 @@ cad-instant-quote/
   `client/.env.local`. `make delete` removes the stack.
 - Change from the brief: S3 invokes `on_file_uploaded` directly; it feeds the file queue in front of
   the DFM worker (see docs/architecture.md, "One change from the brief").
+- Abuse/cost limits (2026-12-11, not deployed yet): reserved concurrency on the upload trigger too,
+  413 for bodies over 64 KB (before auth), 422 for IDs over 64 chars, files-table TTL 30 days, five
+  CloudWatch alarms + SNS (email from `ALARM_EMAIL` in gitignored `api/.env`, NoEcho parameter).
+  AWS Budgets alarm is not set up yet; on the Free plan it must exclude credits.
 - Extras beyond the brief: `mypy --strict` in `make test`; WebSocket auth by first message + Origin
   check; HMAC partner webhooks; `expired` quote status; multi-file quotes (one line per file).
 

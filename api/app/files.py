@@ -3,13 +3,13 @@
 import logging
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 
 from app.auth import Caller, CallerDep
 from app.common import new_id, utcnow
 from app.config import MAX_UPLOAD_BYTES, UPLOAD_URL_TTL_SECONDS
 from app.logs import correlation_id_var
-from app.models import CreateFileRequest, CreateFileResponse, FileRecord, FileResponse
+from app.models import MAX_ID_LENGTH, CreateFileRequest, CreateFileResponse, FileRecord, FileResponse
 from app.services import Services, get_services
 from app.storage import storage_key
 from app.store import Store
@@ -18,6 +18,8 @@ log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/files", tags=["files"])
 ServicesDep = Annotated[Services, Depends(get_services)]
+# An ID in the URL. Over-long IDs get 422 here instead of reaching DynamoDB (which would answer 500).
+IdPath = Annotated[str, Path(max_length=MAX_ID_LENGTH)]
 
 STL_EXTENSIONS = (".stl",)
 STEP_EXTENSIONS = (".step", ".stp")  # only when build123d is installed (STEP_ENABLED)
@@ -81,7 +83,7 @@ def register_file(body: CreateFileRequest, caller: CallerDep, services: Services
 
 
 @router.get("/{file_id}", responses=NOT_FOUND)
-def get_file(file_id: str, caller: CallerDep, services: ServicesDep) -> FileResponse:
+def get_file(file_id: IdPath, caller: CallerDep, services: ServicesDep) -> FileResponse:
     """Status of a file, plus its measurements and DFM warnings once analyzed."""
     record = get_owned_file(services.store, file_id, caller)
     analysis = None

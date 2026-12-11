@@ -16,6 +16,7 @@ MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 UPLOAD_URL_TTL_SECONDS = 15 * 60  # pre-signed upload link lifetime
 QUOTE_VALID_DAYS = 7  # a ready quote's price is honoured for this long
 QUOTE_RETENTION_DAYS = 30  # DynamoDB TTL deletes quote records after this
+FILE_RETENTION_DAYS = 30  # DynamoDB TTL deletes file records this long after registration
 IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60
 QUOTE_RETRY_DELAY_SECONDS = 2  # quote worker re-queue delay while the analysis isn't ready
 QUOTE_MAX_ATTEMPTS = 30  # about a minute of waiting before the quote fails
