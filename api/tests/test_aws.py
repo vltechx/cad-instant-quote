@@ -7,7 +7,7 @@ key shapes); it doesn't prove IAM or CORS settings, which phase 7's template cov
 import base64
 import json
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final, Literal
 
 import boto3
@@ -18,6 +18,7 @@ from moto import mock_aws
 
 from app.common import utcnow
 from app.config import Settings
+from app.limits import DynamoUsageCounter
 from app.main import create_app
 from app.models import Analysis, BoundingBox, FileRecord, IdempotencyRecord
 from app.queues import SqsQueue
@@ -30,7 +31,7 @@ from conftest import ALICE, ALICE_SUB, BOB, auth, authorizer_event, aws_client, 
 
 REGION: Final[Literal["us-east-2"]] = "us-east-2"
 BUCKET = "cad-instant-quote-uploads-test"
-TABLES = {"files": "files", "quotes": "quotes", "analyses": "analyses", "idempotency": "idempotency"}
+TABLES = {"files": "files", "quotes": "quotes", "analyses": "analyses", "idempotency": "idempotency", "usage": "usage"}
 
 
 @pytest.fixture
@@ -63,6 +64,7 @@ def aws(monkeypatch: pytest.MonkeyPatch) -> Iterator[Settings]:
             quotes_table=TABLES["quotes"],
             analyses_table=TABLES["analyses"],
             idempotency_table=TABLES["idempotency"],
+            usage_table=TABLES["usage"],
             file_queue_url=file_queue,
             quote_queue_url=quote_queue,
         )
@@ -123,6 +125,31 @@ def test_dynamodb_expired_idempotency_key_can_be_reused(aws: Settings) -> None:
     new = old.model_copy(update={"quote_id": "quo_new", "expires_at": now + timedelta(hours=24)})
 
     assert store.claim_idempotency_key(new, now) is None  # TTL hasn't deleted it yet, but it is expired
+
+
+def test_dynamodb_find_idempotency_key_reads_only_live_records(aws: Settings) -> None:
+    store = DynamoStore(boto3.client("dynamodb"), "files", "quotes", "idempotency")
+    now = utcnow()
+    live = IdempotencyRecord(tenant_id="acme", key="k1", request_hash="h", quote_id="quo_1", expires_at=now + timedelta(hours=1))
+    store.claim_idempotency_key(live, now)
+
+    found = store.find_idempotency_key("acme", "k1", now)
+    assert found is not None and found.quote_id == "quo_1"
+    assert store.find_idempotency_key("globex", "k1", now) is None  # keys are per tenant
+    assert store.find_idempotency_key("acme", "k1", now + timedelta(hours=2)) is None  # expired, TTL not run yet
+
+
+def test_dynamodb_usage_counter_stops_at_the_limit_and_expires(aws: Settings) -> None:
+    counter = DynamoUsageCounter(boto3.client("dynamodb"), "usage")
+    today, tomorrow = date(2026, 12, 12), date(2026, 12, 13)
+
+    assert [counter.try_use("acme", "files", today, 2) for _ in range(3)] == [True, True, False]
+    assert counter.try_use("acme", "files", tomorrow, 2)  # a new day
+    assert counter.try_use("globex", "files", today, 2)  # another tenant
+
+    item = boto3.client("dynamodb").get_item(TableName="usage", Key={"pk": {"S": "acme#files#2026-12-12"}})["Item"]
+    assert item["uses"] == {"N": "2"}  # the refused third try didn't add
+    assert int(item["expires_at"]["N"]) == int(datetime(2026, 12, 14, tzinfo=UTC).timestamp())  # TTL: two days on
 
 
 def test_dynamodb_analysis_store_round_trip(aws: Settings) -> None:

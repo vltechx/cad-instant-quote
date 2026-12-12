@@ -41,12 +41,17 @@ class Settings:
     step_enabled: bool = False
     partner_webhook_url: str = ""  # stretch goal: POST signed events here (e.g. a webhook.site URL)
     partner_webhook_secret: str = ""
+    # Per-tenant daily limits (see limits.py). 0 = no limit, the local default; SAM sets them in aws mode.
+    daily_file_limit: int = 0
+    daily_quote_limit: int = 0
+    unlimited_tenants: str = ""  # comma-separated tenant IDs the limits skip (aws mode: the owner's Cognito sub)
     # aws mode only: resource names, set by SAM
     bucket_name: str = ""
     files_table: str = ""
     quotes_table: str = ""
     analyses_table: str = ""
     idempotency_table: str = ""
+    usage_table: str = ""
     file_queue_url: str = ""
     quote_queue_url: str = ""
 
@@ -64,11 +69,15 @@ class Settings:
             step_enabled=step.lower() == "true" if step is not None else _step_installed(),
             partner_webhook_url=env.get("PARTNER_WEBHOOK_URL", ""),
             partner_webhook_secret=env.get("PARTNER_WEBHOOK_SECRET", ""),
+            daily_file_limit=int(env.get("DAILY_FILE_LIMIT") or 0),
+            daily_quote_limit=int(env.get("DAILY_QUOTE_LIMIT") or 0),
+            unlimited_tenants=env.get("UNLIMITED_TENANTS", ""),
             bucket_name=env.get("BUCKET_NAME", ""),
             files_table=env.get("FILES_TABLE", ""),
             quotes_table=env.get("QUOTES_TABLE", ""),
             analyses_table=env.get("ANALYSES_TABLE", ""),
             idempotency_table=env.get("IDEMPOTENCY_TABLE", ""),
+            usage_table=env.get("USAGE_TABLE", ""),
             file_queue_url=env.get("FILE_QUEUE_URL", ""),
             quote_queue_url=env.get("QUOTE_QUEUE_URL", ""),
         )

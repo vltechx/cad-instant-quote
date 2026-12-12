@@ -14,6 +14,7 @@ from fastapi import Request
 
 from app.auth import Caller, parse_dev_tokens
 from app.config import Settings
+from app.limits import DynamoUsageCounter, InMemoryUsageCounter, UsageCounter
 from app.logs import configure_logging
 from app.notifications import Event, LocalNotifier, LogOnlyNotifier, Notifier
 from app.queues import InMemoryQueue, Queue, SqsQueue
@@ -34,6 +35,7 @@ class Services:
     file_queue: Queue
     quote_queue: Queue
     notifier: Notifier
+    usage: UsageCounter  # per-tenant daily counts (limits.py)
 
 
 def build_services(settings: Settings) -> Services:
@@ -57,6 +59,7 @@ def build_local_services(settings: Settings) -> Services:
         file_queue=InMemoryQueue("file-queue"),
         quote_queue=InMemoryQueue("quote-queue"),
         notifier=LocalNotifier(extra_sinks=webhook_sinks(settings)),
+        usage=InMemoryUsageCounter(),
     )
 
 
@@ -81,6 +84,7 @@ def build_aws_services(settings: Settings) -> Services:
         file_queue=SqsQueue("file-queue", settings.file_queue_url, sqs),
         quote_queue=SqsQueue("quote-queue", settings.quote_queue_url, sqs),
         notifier=LogOnlyNotifier(extra_sinks=webhook_sinks(settings)),
+        usage=DynamoUsageCounter(dynamodb, settings.usage_table),
     )
 
 

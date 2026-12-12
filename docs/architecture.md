@@ -104,7 +104,8 @@ trade-off is one more queue.
 
 Errors use FastAPI's shape, `{"detail": ...}`: **400** bad input (file type, size), **401** no or bad
 token, **404** not found *or not yours*, **409** file not uploaded yet, **422** validation, failed
-file, or idempotency mismatch. Every response carries `X-Correlation-ID`.
+file, or idempotency mismatch, **429** daily limit reached (per tenant: files and quotes per UTC day,
+with `Retry-After`). Every response carries `X-Correlation-ID`.
 
 Interactive docs: `http://localhost:8000/docs` (use **Authorize** with `dev-acme-alice`). On AWS, `/docs`
 is public too; **Authorize** then needs a Cognito access token.

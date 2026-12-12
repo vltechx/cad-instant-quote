@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from app.auth import Caller, CallerDep
 from app.common import new_id, utcnow
 from app.config import MAX_UPLOAD_BYTES, UPLOAD_URL_TTL_SECONDS
+from app.limits import enforce_daily_limit
 from app.logs import correlation_id_var
 from app.models import MAX_ID_LENGTH, CreateFileRequest, CreateFileResponse, FileRecord, FileResponse
 from app.services import Services, get_services
@@ -50,13 +51,18 @@ def _check_upload_request(body: CreateFileRequest, step_enabled: bool) -> None:
 @router.post(
     "",
     status_code=201,
-    responses={400: {"description": "Unsupported file type, or too large."}, 401: {"description": "No valid token."}},
+    responses={
+        400: {"description": "Unsupported file type, or too large."},
+        401: {"description": "No valid token."},
+        429: {"description": "Daily file limit reached for this tenant. Retry-After says when it resets."},
+    },
 )
 def register_file(body: CreateFileRequest, caller: CallerDep, services: ServicesDep) -> CreateFileResponse:
     """Save a file record and return a pre-signed upload link (valid 15 minutes) for exactly one key."""
     _check_upload_request(body, services.settings.step_enabled)
-    file_id = new_id("fil")
     now = utcnow()
+    enforce_daily_limit(services.usage, services.settings, caller.tenant_id, "files", now)
+    file_id = new_id("fil")
     record = FileRecord(
         file_id=file_id,
         tenant_id=caller.tenant_id,

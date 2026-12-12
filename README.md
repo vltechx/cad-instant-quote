@@ -121,8 +121,11 @@ yet, 422 validation or idempotency mismatch. Interactive docs at `/docs` when ru
 - **Abuse and cost limits.** Throttling caps the rate, not the monthly total, so there are several
   layers: the API is throttled to 5 req/s (burst 10) on every route; the API Lambda and the upload
   trigger have reserved concurrency and each worker is capped at 2 by its SQS trigger; bodies over
-  64 KB get 413 before parsing or the token check; IDs over 64 characters get 422; and five
-  CloudWatch alarms (request volume, 4xx, 5xx, each DLQ) email you through SNS. All within the free tier.
+  64 KB get 413 before parsing or the token check; IDs over 64 characters get 422; each user may
+  register 20 files and request 50 quotes per UTC day (then 429 with `Retry-After`; retries of the same
+  click don't count), so one busy user can't use up everyone's share (the owner can be exempted by
+  Cognito user ID in `UNLIMITED_TENANTS`; the access token carries no email on the free tier); and five CloudWatch alarms
+  (request volume, 4xx, 5xx, each DLQ) email you through SNS. All within the free tier.
 - **No Redis, on purpose.** A real system would cache analyses in Redis, but ElastiCache isn't
   serverless and bills while idle. The store sits behind an interface, so Redis could go in front later.
 
@@ -223,6 +226,9 @@ domain, the JWT authorizer and the sign-in Lambda are free at this size. A Googl
 3. Put the client ID and secret in `api/.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and
    your email in `ALLOWED_EMAILS` (comma-separated for more). They go to CloudFormation as hidden
    (NoEcho) parameters; the secret only ever reaches Cognito, never the browser.
+   To let **any** Google account in: leave `ALLOWED_EMAILS` empty and, in Google Auth Platform →
+   Audience, **Publish app** (out of Testing). The daily limits (`DAILY_FILE_LIMIT`, `DAILY_QUOTE_LIMIT`,
+   default 20 and 50 per user) still apply.
 4. `make deploy`.
 5. In `client/.env.local`: `VITE_AUTH_MODE=cognito`, `VITE_API_URL` (output `ApiUrl`), and
    `VITE_COGNITO_AUTHORITY`, `VITE_COGNITO_CLIENT_ID`, `VITE_COGNITO_DOMAIN` (outputs `CognitoAuthority`,
@@ -251,15 +257,15 @@ Only the listed origins can sign in; Vercel's preview deployments get other addr
 rejects.
 
 I deployed it to my own account to smoke-test it, with the client hosted as above. Prices, cache hits,
-tenant 404s and idempotent retries matched the local run. The allowlist lets only my account sign in,
-so there's no public demo.
+tenant 404s and idempotent retries matched the local run. Sign-in is open to any Google account, with
+the daily limits above per user.
 
 ## Testing
 
 | Level | Command | What it covers |
 |---|---|---|
 | Unit | `make test-unit` | Geometry (volume, bounding box, watertight, build-volume fit), pricing, request validation, the dev token parser, Cognito claims → caller (access tokens only, one tenant per user), the sign-in allowlist, hashing and the analysis key, idempotency claims, storage keys, correlation IDs, the SAM template's DLQ, bucket, concurrency, TTL, alarm, Cognito, authorizer and CORS settings |
-| Integration | `make test-integration` | Every API route with the in-memory store and queues; request size (413) and ID length (422) limits, also through the Lambda handler; aws mode reading the caller from authorizer claims through Mangum (and 401 without them, even with a dev token); the upload handler and both workers (dedupe, re-queue, dead letters, duplicates); notifications and signed webhooks; the AWS wrappers against `moto` (pre-signed POST policy, SQS, DynamoDB conditional writes and TTL) |
+| Integration | `make test-integration` | Every API route with the in-memory store and queues; request size (413) and ID length (422) limits, also through the Lambda handler; per-user daily limits (429, per tenant, retries and rejected requests don't count); aws mode reading the caller from authorizer claims through Mangum (and 401 without them, even with a dev token); the upload handler and both workers (dedupe, re-queue, dead letters, duplicates); notifications and signed webhooks; the AWS wrappers against `moto` (pre-signed POST policy, SQS, DynamoDB conditional writes and TTL) |
 | End-to-end (API) | `make test-e2e` | The whole flow in local mode: register → upload → storage event → DFM worker → analyzed → POST quote → quote worker → ready, with one correlation ID followed through both queues and every log line |
 | End-to-end (browser) | `cd client && npm run test:e2e` | Playwright starts the API and the client, picks `cube_10mm.stl` in a real browser and waits for $25.30. A second test runs the client in cognito mode: "Sign in with Google" must go to Cognito with PKCE and Google preselected, with no dev tokens, no stored tokens and no API calls. A third replays an allowlist refusal: a friendly message instead of Cognito's raw error, and "Try another account" going to Cognito's logout (Cognito is stubbed, so no Google account is needed) |
 | Client types | `cd client && npm run typecheck` | Strict TypeScript for the app and the browser test |
@@ -279,8 +285,8 @@ This is a teaching-sized system, not a product. The main gaps:
 - **Push on AWS:** the client polls. An API Gateway WebSocket API would push `quote.ready`.
 - **Big files:** a single pre-signed POST, capped at 50 MB. Large assemblies need multipart,
   resumable uploads.
-- **Abuse limits:** one global API throttle shared by everyone, plus concurrency caps and request
-  limits. A real system would add per-partner rate limits and quotas.
+- **Abuse limits:** one global API throttle shared by everyone, concurrency caps, request limits and
+  fixed per-user daily counts. A real system would add per-partner rate limits and paid quotas.
 - **STEP on AWS:** the deployed DFM worker handles STL. STEP needs the worker as a container-image
   Lambda (Open CASCADE is too big for a zip). The Dockerfile and steps are in
   [docs/architecture.md](docs/architecture.md#step-support-zip-vs-image-lambda).

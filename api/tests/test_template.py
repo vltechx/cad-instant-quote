@@ -96,7 +96,7 @@ def test_tables_are_on_demand_and_short_lived_records_expire(resources: dict[str
     tables = of_type(resources, "AWS::DynamoDB::Table")
     assert all(t["Properties"]["BillingMode"] == "PAY_PER_REQUEST" for t in tables.values())
     with_ttl = {name for name, t in tables.items() if t["Properties"].get("TimeToLiveSpecification", {}).get("Enabled")}
-    assert with_ttl == {"FilesTable", "QuotesTable", "IdempotencyTable"}  # analyses are kept: reused by file hash
+    assert with_ttl == {"FilesTable", "QuotesTable", "IdempotencyTable", "UsageTable"}  # analyses are kept: reused by file hash
 
 
 def test_alarms_stay_within_the_free_tier_and_notify_the_topic(resources: dict[str, Any]) -> None:
@@ -213,3 +213,24 @@ def test_cors_never_allows_every_origin(template: dict[str, Any], resources: dic
 
 def resources_text(template: dict[str, Any]) -> str:
     return str(template["Resources"])
+
+
+def test_daily_limits_are_on_by_default_and_only_the_api_can_count(template: dict[str, Any], resources: dict[str, Any]) -> None:
+    parameters = template["Parameters"]
+    assert parameters["DailyFileLimit"]["Default"] == 20
+    assert parameters["DailyQuoteLimit"]["Default"] == 50
+    api_env = resources["ApiFunction"]["Properties"]["Environment"]["Variables"]
+    assert api_env["DAILY_FILE_LIMIT"] == "DailyFileLimit" and api_env["DAILY_QUOTE_LIMIT"] == "DailyQuoteLimit"
+    assert api_env["USAGE_TABLE"] == "UsageTable"
+    assert api_env["UNLIMITED_TENANTS"] == "UnlimitedTenants"
+    assert parameters["UnlimitedTenants"]["NoEcho"] is True and parameters["UnlimitedTenants"]["Default"] == ""
+    usage_statements = [
+        statement
+        for name, resource in resources.items()
+        if resource["Type"] == "AWS::Serverless::Function"
+        for policy in resource["Properties"].get("Policies", [])
+        if isinstance(policy, dict)
+        for statement in policy.get("Statement", [])
+        if "UsageTable" in str(statement["Resource"])
+    ]
+    assert [s["Action"] for s in usage_statements] == [["dynamodb:UpdateItem"]]  # the API's atomic add, nothing else

@@ -32,6 +32,10 @@ class Store(Protocol):
     def put_quote(self, record: QuoteRecord) -> None: ...
     def get_quote(self, quote_id: str) -> QuoteRecord | None: ...
 
+    def find_idempotency_key(self, tenant_id: str, key: str, now: datetime) -> IdempotencyRecord | None:
+        """The live record holding (tenant_id, key), if any. Read only: lets a retry replay without counting."""
+        ...
+
     def claim_idempotency_key(self, record: IdempotencyRecord, now: datetime) -> IdempotencyRecord | None:
         """Save `record` only if no live record exists for (tenant_id, key). Atomic.
 
@@ -72,6 +76,11 @@ class InMemoryStore:
         with self._lock:
             record = self._quotes.get(quote_id)
             return record.model_copy(deep=True) if record else None
+
+    def find_idempotency_key(self, tenant_id: str, key: str, now: datetime) -> IdempotencyRecord | None:
+        with self._lock:
+            existing = self._idempotency.get((tenant_id, key))
+            return existing.model_copy() if existing and existing.expires_at > now else None
 
     def claim_idempotency_key(self, record: IdempotencyRecord, now: datetime) -> IdempotencyRecord | None:
         key = (record.tenant_id, record.key)
@@ -151,6 +160,10 @@ class DynamoStore:
 
     def get_quote(self, quote_id: str) -> QuoteRecord | None:
         return self._quotes.get(quote_id, QuoteRecord)
+
+    def find_idempotency_key(self, tenant_id: str, key: str, now: datetime) -> IdempotencyRecord | None:
+        existing = self._idempotency.get(f"{tenant_id}#{key}", IdempotencyRecord)
+        return existing if existing and existing.expires_at > now else None  # TTL deletion can lag
 
     def claim_idempotency_key(self, record: IdempotencyRecord, now: datetime) -> IdempotencyRecord | None:
         """Conditional put: succeeds only if the key is new, or its old record has expired.

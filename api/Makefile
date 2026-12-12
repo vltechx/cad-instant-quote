@@ -9,6 +9,8 @@ PORT   ?= 8000
 -include .env  # optional locally; deploy reads the Google sign-in settings, CLIENT_ORIGINS and ALARM_EMAIL from it
 CLIENT_ORIGINS ?= http://localhost:5173
 RESERVED_CONCURRENCY ?= 2
+DAILY_FILE_LIMIT ?= 20
+DAILY_QUOTE_LIMIT ?= 50
 
 .DEFAULT_GOAL := help
 .PHONY: help venv install install-step run test test-unit test-integration test-e2e coverage typecheck auth-prefix build deploy delete clean
@@ -55,15 +57,18 @@ auth-prefix:  ## Print a random Cognito login domain prefix for AUTH_DOMAIN_PREF
 build:  ## Build for Lambda (needs Docker running)
 	sam build
 
+# AllowedEmails, WebAppOrigin, AlarmEmail and UnlimitedTenants are always passed, quoted so an empty value works: SAM keeps
+# the previous value of a parameter that is left out, so emptying one in .env would otherwise change nothing.
 deploy: test build  ## Test, build, then deploy to AWS (shows the change set and asks first)
 	@test -n "$(GOOGLE_CLIENT_ID)" -a -n "$(GOOGLE_CLIENT_SECRET)" -a -n "$(AUTH_DOMAIN_PREFIX)" || \
 		{ echo "Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_DOMAIN_PREFIX in .env first (README: Sign-in)."; exit 1; }
-	@test -n "$(ALLOWED_EMAILS)" || echo "Note: ALLOWED_EMAILS is not set in .env, so anyone Google lets through can sign in."
+	@test -n "$(ALLOWED_EMAILS)" || echo "Note: ALLOWED_EMAILS is empty in .env, so anyone Google lets through can sign in (daily limits: $(DAILY_FILE_LIMIT) files, $(DAILY_QUOTE_LIMIT) quotes per user)."
 	@test -n "$(ALARM_EMAIL)" || echo "Note: ALARM_EMAIL is not set in .env, so the alarms will notify no one."
 	sam deploy --parameter-overrides 'ClientOrigins=$(CLIENT_ORIGINS)' 'ReservedConcurrency=$(RESERVED_CONCURRENCY)' \
 		'GoogleClientId=$(GOOGLE_CLIENT_ID)' 'GoogleClientSecret=$(GOOGLE_CLIENT_SECRET)' 'AuthDomainPrefix=$(AUTH_DOMAIN_PREFIX)' \
-		$(if $(ALLOWED_EMAILS),'AllowedEmails=$(ALLOWED_EMAILS)') $(if $(WEB_APP_ORIGIN),'WebAppOrigin=$(WEB_APP_ORIGIN)') \
-		$(if $(ALARM_EMAIL),'AlarmEmail=$(ALARM_EMAIL)')
+		'DailyFileLimit=$(DAILY_FILE_LIMIT)' 'DailyQuoteLimit=$(DAILY_QUOTE_LIMIT)' \
+		'AllowedEmails="$(ALLOWED_EMAILS)"' 'WebAppOrigin="$(WEB_APP_ORIGIN)"' 'AlarmEmail="$(ALARM_EMAIL)"' \
+		'UnlimitedTenants="$(UNLIMITED_TENANTS)"'
 
 delete:  ## Remove the whole AWS stack
 	sam delete

@@ -17,6 +17,7 @@ from app.auth import Caller, CallerDep
 from app.common import canonical_hash, new_id, utcnow
 from app.config import IDEMPOTENCY_TTL_SECONDS, QUOTE_RETENTION_DAYS
 from app.files import NOT_FOUND, IdPath, get_owned_file
+from app.limits import enforce_daily_limit
 from app.logs import correlation_id_var
 from app.models import CreateQuoteRequest, CreateQuoteResponse, FileRecord, IdempotencyRecord, QuoteRecord, QuoteResponse
 from app.pricing import DISCLAIMER
@@ -70,6 +71,7 @@ def _replay(store: Store, existing: IdempotencyRecord, request_hash: str, respon
         **NOT_FOUND,
         409: {"description": "A file has not been uploaded yet."},
         422: {"description": "Invalid body, a failed file, or an Idempotency-Key reused with a different body."},
+        429: {"description": "Daily quote limit reached for this tenant. Retry-After says when it resets."},
     },
 )
 def create_quote(
@@ -86,6 +88,11 @@ def create_quote(
 
     now = utcnow()
     request_hash = canonical_hash(body.model_dump(mode="json"))
+    earlier = store.find_idempotency_key(caller.tenant_id, idempotency_key, now)
+    if earlier is not None:  # a retry: replay it before counting, so retries never use up the daily limit
+        return _replay(store, earlier, request_hash, response)
+    enforce_daily_limit(services.usage, services.settings, caller.tenant_id, "quotes", now)
+
     quote_id = new_id("quo")
     claim = IdempotencyRecord(
         tenant_id=caller.tenant_id,
@@ -95,7 +102,7 @@ def create_quote(
         expires_at=now + timedelta(seconds=IDEMPOTENCY_TTL_SECONDS),
     )
     existing = store.claim_idempotency_key(claim, now)
-    if existing is not None:
+    if existing is not None:  # another request with this key won the race since the check above
         return _replay(store, existing, request_hash, response)
 
     store.put_quote(

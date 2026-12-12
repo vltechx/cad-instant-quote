@@ -77,7 +77,7 @@ the CAD plugin:
 - **Correlation ID:** accept or create an `X-Correlation-ID` header, log it in every step (API, queue
   message, workers), and return it.
 - **Errors:** 400 bad input, 404 not found or not yours, 409 file not uploaded yet, 422 validation or
-  idempotency mismatch. FastAPI's error shape.
+  idempotency mismatch, 429 daily limit reached. FastAPI's error shape.
 - **Logging:** structured JSON logs with correlation ID, file ID, quote ID. No file contents in logs.
 
 ## Stack
@@ -164,6 +164,12 @@ cad-instant-quote/
   413 for bodies over 64 KB (before auth), 422 for IDs over 64 chars, files-table TTL 30 days, five
   CloudWatch alarms + SNS (email from `ALARM_EMAIL` in gitignored `api/.env`, NoEcho parameter).
   AWS Budgets alarm is not set up yet; on the Free plan it must exclude credits.
+- Per-tenant daily limits (app/limits.py): 20 files and 50 quotes per UTC day in aws mode (template
+  parameters; 0 = off, the local default), atomic count in a DynamoDB UsageTable with 2-day TTL, 429 +
+  Retry-After. Idempotent replays and rejected requests don't count. The owner is exempt via
+  `UNLIMITED_TENANTS` (Cognito sub, NoEcho param, value only in gitignored api/.env). Sign-in is meant to be open to any
+  Google account (empty `ALLOWED_EMAILS` + Google app published). `make deploy` always passes
+  AllowedEmails/WebAppOrigin/AlarmEmail (quoted): SAM keeps a left-out parameter's previous value.
 - Google sign-in (deployed 2026-12-11, tested on localhost): Cognito Lite user pool, Google only, PKCE
   public client, JWT authorizer on `ANY /v1/{proxy+}` (`$default` stays public: /health, /docs), CORS in
   API Gateway. `OPTIONS /v1/{proxy+}` has no authorizer, else CORS preflight (no token) gets 401; the

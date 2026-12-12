@@ -41,6 +41,21 @@ Parameters:
     Description: >
       Max parallel copies of the API Lambda and of the upload trigger (each). 0 = no reservation (use this
       if your account's concurrency limit is only 10). The two SQS workers are capped by their triggers instead.
+  DailyFileLimit:
+    Type: Number
+    Default: 20
+    MinValue: 0
+    Description: Files one user may register per UTC day (each leads to an upload and a DFM run). 0 = no limit.
+  DailyQuoteLimit:
+    Type: Number
+    Default: 50
+    MinValue: 0
+    Description: Quotes one user may request per UTC day. Idempotent retries don't count. 0 = no limit.
+  UnlimitedTenants:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Cognito user IDs (sub) that skip the daily limits, comma-separated (the owner). Empty = everyone is limited.
   AlarmEmail:
     Type: String
     NoEcho: true                    # keeps the address out of the console and describe-stacks output
@@ -190,6 +205,13 @@ Resources:
       AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
       KeySchema: [{AttributeName: pk, KeyType: HASH}]       # "{tenant_id}#{Idempotency-Key}"
       TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}   # 24 hours
+  UsageTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}]       # "{tenant_id}#{files|quotes}#{YYYY-MM-DD}" → uses
+      TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}   # daily counts deleted after 2 days
 
   # ---------------------------------------------------------------- sign-in: Cognito user pool, Google only (Lite tier: 10,000 MAU free)
   UserPool:
@@ -280,6 +302,10 @@ Resources:
         Variables:
           BUCKET_NAME: !Ref UploadsBucket
           ALLOWED_ORIGINS: !Join [",", [!Join [",", !Ref ClientOrigins], !Ref WebAppOrigin]]   # the app drops empty entries
+          USAGE_TABLE: !Ref UsageTable
+          DAILY_FILE_LIMIT: !Ref DailyFileLimit
+          DAILY_QUOTE_LIMIT: !Ref DailyQuoteLimit
+          UNLIMITED_TENANTS: !Ref UnlimitedTenants
       Policies:
         - Statement:
             - Effect: Allow
@@ -288,6 +314,9 @@ Resources:
             - Effect: Allow
               Action: [dynamodb:GetItem]
               Resource: !GetAtt AnalysesTable.Arn
+            - Effect: Allow
+              Action: [dynamodb:UpdateItem]   # the daily counter's atomic add (limits.py)
+              Resource: !GetAtt UsageTable.Arn
             - Effect: Allow
               Action: [s3:PutObject]  # a pre-signed POST carries the signer's rights, so the API must hold this
               Resource: !Sub "${UploadsBucket.Arn}/*"
