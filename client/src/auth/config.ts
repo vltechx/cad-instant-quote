@@ -61,8 +61,9 @@ export function oidcConfig(settings: CognitoSettings, origin: string): AuthProvi
   };
 }
 
-/** Cognito's logout endpoint: ends the Cognito session, then comes back here. (Cognito's discovery
- *  document has no end_session_endpoint, so oidc-client-ts's signoutRedirect can't be used.) */
+/** Cognito's logout endpoint: ends the Cognito session, then comes back here. Built by hand, not with
+ *  oidc-client-ts's signoutRedirect: Cognito wants `client_id` + `logout_uri`, and after a refused
+ *  sign-in there is no user (no ID token) for signoutRedirect to work with. */
 export function cognitoLogoutUrl(settings: CognitoSettings, origin: string): string {
   const params = new URLSearchParams({ client_id: settings.clientId, logout_uri: `${origin}/` });
   return `${settings.domain}/logout?${params.toString()}`;

@@ -227,12 +227,26 @@ domain, the JWT authorizer and the sign-in Lambda are free at this size. A Googl
    `VITE_COGNITO_AUTHORITY`, `VITE_COGNITO_CLIENT_ID`, `VITE_COGNITO_DOMAIN` (outputs `CognitoAuthority`,
    `CognitoClientId`, `CognitoDomain`). All public. Then `npm run dev` and sign in.
 
-To host the client later (for example on Vercel), set `WEB_APP_ORIGIN` in `api/.env` to its https
-origin and deploy again: that adds it to the sign-in callback URLs and to CORS. Give the host the same
-five `VITE_` variables; none of them is a secret.
+**Wrong Google account?** Cognito remembers the last account on its login domain and reuses it
+without asking Google again. If the allowlist refuses it, the sign-in card shows **Try another account**,
+which ends the Cognito session so Google lets you choose.
 
-I deployed it to my own account to smoke-test it. Prices, cache hits, tenant 404s and idempotent
-retries matched the local run. There's no public demo.
+**Hosting the client (Vercel).** A static Vite build, so any static host works. On Vercel:
+1. Create a project from the `client` folder (Root Directory `client`; the Vite preset builds
+   `npm run build` into `dist`). `client/.vercelignore` keeps `.env` files out of CLI uploads.
+2. Add the same five `VITE_` variables for Production. None is a secret, and `VITE_DEV_TOKENS` is never
+   set there.
+3. Deploy, then set `WEB_APP_ORIGIN` in `api/.env` to the production origin (`https://…`, no trailing
+   slash) and `make deploy` again. That adds it to Cognito's callback and sign-out URLs, API Gateway
+   CORS, S3 upload CORS and the API's allowed origins. Google needs no change: it only ever returns to
+   Cognito.
+
+Only the production origin can sign in; Vercel's preview deployments get other addresses, which Cognito
+rejects.
+
+I deployed it to my own account to smoke-test it, with the client hosted as above. Prices, cache hits,
+tenant 404s and idempotent retries matched the local run. The allowlist lets only my account sign in,
+so there's no public demo.
 
 ## Testing
 
@@ -241,7 +255,7 @@ retries matched the local run. There's no public demo.
 | Unit | `make test-unit` | Geometry (volume, bounding box, watertight, build-volume fit), pricing, request validation, the dev token parser, Cognito claims → caller (access tokens only, one tenant per user), the sign-in allowlist, hashing and the analysis key, idempotency claims, storage keys, correlation IDs, the SAM template's DLQ, bucket, concurrency, TTL, alarm, Cognito, authorizer and CORS settings |
 | Integration | `make test-integration` | Every API route with the in-memory store and queues; request size (413) and ID length (422) limits, also through the Lambda handler; aws mode reading the caller from authorizer claims through Mangum (and 401 without them, even with a dev token); the upload handler and both workers (dedupe, re-queue, dead letters, duplicates); notifications and signed webhooks; the AWS wrappers against `moto` (pre-signed POST policy, SQS, DynamoDB conditional writes and TTL) |
 | End-to-end (API) | `make test-e2e` | The whole flow in local mode: register → upload → storage event → DFM worker → analyzed → POST quote → quote worker → ready, with one correlation ID followed through both queues and every log line |
-| End-to-end (browser) | `cd client && npm run test:e2e` | Playwright starts the API and the client, picks `cube_10mm.stl` in a real browser and waits for $25.30. A second test runs the client in cognito mode: "Sign in with Google" must go to Cognito with PKCE and Google preselected, with no dev tokens, no stored tokens and no API calls (Cognito is stubbed, so no Google account is needed) |
+| End-to-end (browser) | `cd client && npm run test:e2e` | Playwright starts the API and the client, picks `cube_10mm.stl` in a real browser and waits for $25.30. A second test runs the client in cognito mode: "Sign in with Google" must go to Cognito with PKCE and Google preselected, with no dev tokens, no stored tokens and no API calls. A third replays an allowlist refusal: a friendly message instead of Cognito's raw error, and "Try another account" going to Cognito's logout (Cognito is stubbed, so no Google account is needed) |
 | Client types | `cd client && npm run typecheck` | Strict TypeScript for the app and the browser test |
 | Coverage | `make coverage` | All Python tests, with branch coverage per module (HTML report in `api/htmlcov/`) |
 
@@ -281,7 +295,7 @@ api/                 Python 3.12, FastAPI, Pydantic v2, boto3, trimesh
   template.yaml      AWS SAM: every resource listed above
   docker/            DFM worker image with STEP support (not deployed by default)
 client/              Vite + React 19 + TypeScript + TanStack Query: the CAD plugin simulator
-  e2e/               Playwright browser test
+  e2e/               Playwright browser tests
 docs/architecture.md the 9 steps, design rules with the "why", trade-offs, next steps
 CLAUDE.md            the project brief and working rules used while building it
 ```

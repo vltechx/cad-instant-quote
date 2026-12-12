@@ -104,5 +104,7 @@ button.primary:disabled { opacity: 0.45; cursor: not-allowed; }
 .signin { display: flex; flex-direction: column; gap: 10px; }
 .signin .card-title { margin: 0; }
 .signin-error { color: var(--red); margin: 0; }
+.signin-error p { margin: 0 0 4px; }
+.signin-error button.link { text-decoration: underline; }
 .account { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; background: var(--surface-2); border-radius: var(--radius); }
 button.link { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }

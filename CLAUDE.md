@@ -167,7 +167,11 @@ cad-instant-quote/
 - Google sign-in (deployed 2026-12-11, tested on localhost): Cognito Lite user pool, Google only, PKCE
   public client, JWT authorizer on `ANY /v1/{proxy+}` (`$default` stays public: /health, /docs), CORS in
   API Gateway. `OPTIONS /v1/{proxy+}` has no authorizer, else CORS preflight (no token) gets 401; the
-  app answers it for allowed origins only. Google OAuth client lives in an existing Google Cloud project. aws mode: caller = Cognito `sub` (one tenant per user, access tokens only); DEV_TOKENS
+  app answers it for allowed origins only. Google OAuth client lives in an existing Google Cloud project.
+- Client hosted on Vercel (2026-12-11, Hobby plan, deployed with the Vercel CLI from `client/`, not
+  connected to GitHub yet, so a push doesn't redeploy). `WEB_APP_ORIGIN` in api/.env holds its origin.
+  Never put that address or the API URL in committed files. Cognito remembers the last Google account:
+  the sign-in card's "Try another account" ends the Cognito session after an allowlist refusal. aws mode: caller = Cognito `sub` (one tenant per user, access tokens only); DEV_TOKENS
   ignored. Allowlist via a V1_0 pre-token-generation Lambda (`ALLOWED_EMAILS`). Client: `VITE_AUTH_MODE`
   dev|cognito, oidc-client-ts + react-oidc-context, tokens in memory. Google values only in api/.env.
 - Extras beyond the brief: `mypy --strict` in `make test`; WebSocket auth by first message + Origin

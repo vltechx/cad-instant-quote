@@ -30,3 +30,6 @@ playwright-report/
 .DS_Store
 .idea/
 .vscode/
+
+# Vercel CLI project link (client/.vercel)
+.vercel

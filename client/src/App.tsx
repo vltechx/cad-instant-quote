@@ -90,6 +90,7 @@ export function CognitoApp({ settings }: { settings: CognitoSettings }) {
             loading={auth.isLoading || auth.activeNavigator !== undefined}
             error={auth.error?.message}
             onSignIn={() => void auth.signinRedirect()}
+            onTryAnotherAccount={() => void signOut()}
           />
         </aside>
       </CadWindow>

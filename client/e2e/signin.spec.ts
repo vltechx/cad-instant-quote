@@ -52,3 +52,43 @@ test('signed out: Sign in with Google goes to Cognito with PKCE, no dev tokens a
   await expect(page.getByText('Cognito login (stubbed by the test)')).toBeVisible();
   expect(apiCalls).toEqual([]);
 });
+
+test('refused account: friendly message, and "Try another account" ends the Cognito session', async ({ page }) => {
+  await page.route(`${FAKE_COGNITO.authority}/.well-known/openid-configuration`, (route) =>
+    route.fulfill({ json: discovery, headers: { 'access-control-allow-origin': '*' } }),
+  );
+  // Cognito accepts the Google sign-in and sends the browser back with a code...
+  await page.route(`${FAKE_COGNITO.domain}/oauth2/authorize**`, (route) => {
+    const state = new URL(route.request().url()).searchParams.get('state') ?? '';
+    return route.fulfill({ status: 302, headers: { location: `http://localhost:5175/?code=fake-code&state=${state}` } });
+  });
+  // ...but the allowlist trigger refuses the account when the code is swapped for tokens (real wording).
+  await page.route(`${FAKE_COGNITO.domain}/oauth2/token`, (route) =>
+    route.fulfill({
+      status: 400,
+      headers: { 'access-control-allow-origin': '*' },
+      json: {
+        error:
+          'PreTokenGeneration failed with error This account is not allowed to use this app.. (Service: ' +
+          'AWSCognitoIdentityProviderInternalService; Status Code: 400; Error Code: UserLambdaValidationException)',
+      },
+    }),
+  );
+  await page.route(`${FAKE_COGNITO.domain}/logout**`, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h1>Cognito logout (stubbed by the test)</h1>' }),
+  );
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
+
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText("This Google account isn't allowed to use this app.");
+  await expect(alert).not.toContainText('UserLambdaValidationException'); // no raw Cognito text
+  await expect(page).toHaveURL('http://localhost:5175/'); // ?code=...&state=... tidied away
+
+  const logout = page.waitForRequest((request) => request.url().startsWith(`${FAKE_COGNITO.domain}/logout`));
+  await alert.getByRole('button', { name: 'Try another account' }).click();
+  const params = new URL((await logout).url()).searchParams;
+  expect(params.get('client_id')).toBe(FAKE_COGNITO.clientId);
+  expect(params.get('logout_uri')).toBe('http://localhost:5175/'); // must be one of the client's LogoutURLs
+});

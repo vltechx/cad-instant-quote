@@ -7,9 +7,19 @@ interface SignInCardProps {
   /** e.g. Cognito's "PreTokenGeneration failed with error This account is not allowed to use this app." */
   error?: string;
   onSignIn: () => void;
+  /** Ends the Cognito session. Cognito remembers the last Google account and would reuse it on the
+   *  next sign-in without asking Google, so a refused account would be stuck without this. */
+  onTryAnotherAccount: () => void;
 }
 
-export function SignInCard({ loading, error, onSignIn }: SignInCardProps) {
+// The allowlist trigger's message (api/app/workers/pre_token_generation.py), wrapped by Cognito.
+const NOT_ALLOWED = 'not allowed to use this app';
+
+export function signInErrorText(error: string): string {
+  return error.includes(NOT_ALLOWED) ? "This Google account isn't allowed to use this app." : `Sign-in failed: ${error}`;
+}
+
+export function SignInCard({ loading, error, onSignIn, onTryAnotherAccount }: SignInCardProps) {
   // After a refused sign-in, Cognito sends the browser back with ?error=...&state=...; tidy the address bar.
   useEffect(() => {
     if (error && window.location.search) window.history.replaceState({}, document.title, window.location.pathname);
@@ -23,9 +33,15 @@ export function SignInCard({ loading, error, onSignIn }: SignInCardProps) {
         {loading ? 'Signing in…' : 'Sign in with Google'}
       </button>
       {error && (
-        <p className="signin-error small" role="alert">
-          Sign-in failed: {error}
-        </p>
+        <div className="signin-error small" role="alert">
+          <p>{signInErrorText(error)}</p>
+          <p>
+            <button type="button" className="link" onClick={onTryAnotherAccount}>
+              Try another account
+            </button>{' '}
+            (forgets this account here, so Google lets you choose)
+          </p>
+        </div>
       )}
     </section>
   );
