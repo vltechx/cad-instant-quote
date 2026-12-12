@@ -241,7 +241,12 @@ which ends the Cognito session so Google lets you choose.
    CORS, S3 upload CORS and the API's allowed origins. Google needs no change: it only ever returns to
    Cognito.
 
-Only the production origin can sign in; Vercel's preview deployments get other addresses, which Cognito
+**A custom domain** is one more origin in the same variable, comma-separated:
+`WEB_APP_ORIGIN=https://<project>.vercel.app,https://<your-domain>`, then `make deploy`. The client needs no
+change: it sends its own `window.location.origin` as the redirect, so each address works once Cognito lists it.
+Until then, Cognito answers `redirect_mismatch`.
+
+Only the listed origins can sign in; Vercel's preview deployments get other addresses, which Cognito
 rejects.
 
 I deployed it to my own account to smoke-test it, with the client hosted as above. Prices, cache hits,

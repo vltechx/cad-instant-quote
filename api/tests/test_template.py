@@ -5,6 +5,7 @@ the same rule lives in the SQS redrive policy below, so a typo there would only 
 production. These tests read the template as data; they don't call AWS.
 """
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -164,7 +165,33 @@ def test_web_client_is_public_code_flow_google_only(resources: dict[str, Any]) -
     assert client["ExplicitAuthFlows"] == ["ALLOW_REFRESH_TOKEN_AUTH"]  # no password sign-in
     _condition, with_web_app, localhost_only = client["CallbackURLs"]
     assert localhost_only == ["http://localhost:5173/"]
-    assert with_web_app == ["http://localhost:5173/", "${WebAppOrigin}/"]
+    assert client["LogoutURLs"] == client["CallbackURLs"]  # sign-out returns to the same places
+    # WebAppOrigin may list several origins (e.g. the Vercel URL and a custom domain); each gets its own "/" URL.
+    assert _callback_urls(with_web_app, "https://a.example") == ["http://localhost:5173/", "https://a.example/"]
+    assert _callback_urls(with_web_app, "https://a.example,https://b.example") == [
+        "http://localhost:5173/",
+        "https://a.example/",
+        "https://b.example/",
+    ]
+
+
+def _callback_urls(value: Any, web_app_origin: str) -> list[str]:
+    """Replays !Split [",", !Sub [pattern, {Origins: !Join ["/,", !Split [",", !Ref WebAppOrigin]]}]] in Python."""
+    split_on, (pattern, variables) = value
+    join_with, (inner_split_on, ref) = variables["Origins"]
+    assert ref == "WebAppOrigin"
+    origins = join_with.join(web_app_origin.split(inner_split_on))
+    result: list[str] = pattern.replace("${Origins}", origins).split(split_on)
+    return result
+
+
+def test_web_app_origin_accepts_a_list_of_https_origins_only(template: dict[str, Any]) -> None:
+    pattern = re.compile(template["Parameters"]["WebAppOrigin"]["AllowedPattern"])
+    assert pattern.fullmatch("")
+    assert pattern.fullmatch("https://a.example")
+    assert pattern.fullmatch("https://a.example,https://b.example")
+    for bad in ("http://a.example", "https://a.example/", "https://a.example,", "https://a.example, https://b.example", "*"):
+        assert not pattern.fullmatch(bad), bad
 
 
 def test_google_secret_and_allowlist_are_hidden_and_dev_tokens_are_gone(template: dict[str, Any]) -> None:
@@ -178,7 +205,7 @@ def test_google_secret_and_allowlist_are_hidden_and_dev_tokens_are_gone(template
 def test_cors_never_allows_every_origin(template: dict[str, Any], resources: dict[str, Any]) -> None:
     api_origins = template["Globals"]["HttpApi"]["CorsConfiguration"]["AllowOrigins"]
     bucket_origins = resources["UploadsBucket"]["Properties"]["CorsConfiguration"]["CorsRules"][0]["AllowedOrigins"]
-    assert api_origins == bucket_origins  # one list: ClientOrigins, plus WebAppOrigin when set
+    assert api_origins == bucket_origins  # one list: ClientOrigins, plus the WebAppOrigin list when set
     assert "*" not in str(api_origins)
     assert template["Parameters"]["ClientOrigins"]["Default"] == "http://localhost:5173"
     assert template["Parameters"]["WebAppOrigin"]["Default"] == ""  # no hosted client yet

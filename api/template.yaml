@@ -13,8 +13,10 @@ Parameters:
   WebAppOrigin:
     Type: String
     Default: ""
-    AllowedPattern: "^(https://[^/,\\s]+)?$"
-    Description: Origin of the hosted web client (for example a Vercel URL), https and no trailing slash. Empty = localhost only.
+    AllowedPattern: "^(https://[^/,\\s]+(,https://[^/,\\s]+)*)?$"
+    Description: >
+      Origins of the hosted web client, comma-separated (for example a Vercel URL and a custom domain), https and
+      no trailing slash. Each one is added to Cognito's callback and sign-out URLs and to CORS. Empty = localhost only.
   GoogleClientId:
     Type: String
     NoEcho: true
@@ -239,8 +241,9 @@ Resources:
       AllowedOAuthFlows: [code]     # Authorization Code (with PKCE from the client); no implicit flow
       AllowedOAuthScopes: [openid, email, profile]
       SupportedIdentityProviders: [Google]
-      CallbackURLs: !If [HasWebAppOrigin, ["http://localhost:5173/", !Sub "${WebAppOrigin}/"], ["http://localhost:5173/"]]
-      LogoutURLs: !If [HasWebAppOrigin, ["http://localhost:5173/", !Sub "${WebAppOrigin}/"], ["http://localhost:5173/"]]
+      # "https://a,https://b" -> ["http://localhost:5173/", "https://a/", "https://b/"]: the client sends its own origin + "/".
+      CallbackURLs: !If [HasWebAppOrigin, !Split [",", !Sub ["http://localhost:5173/,${Origins}/", {Origins: !Join ["/,", !Split [",", !Ref WebAppOrigin]]}]], ["http://localhost:5173/"]]
+      LogoutURLs: !If [HasWebAppOrigin, !Split [",", !Sub ["http://localhost:5173/,${Origins}/", {Origins: !Join ["/,", !Split [",", !Ref WebAppOrigin]]}]], ["http://localhost:5173/"]]
       ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]   # no password or SRP sign-in through the API
       PreventUserExistenceErrors: ENABLED
       EnableTokenRevocation: true
