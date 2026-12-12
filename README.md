@@ -10,13 +10,14 @@ to end, the way a manufacturing marketplace might serve a CAD plugin. The part f
 to private storage. Its geometry is analyzed once, in the background, and that analysis is reused
 for every later quote. Each quote is priced asynchronously, and the plugin polls for the result. A
 React app, the **CAD plugin simulator**, stands in for the plugin; a real plugin would be C#/C++
-with an embedded web panel. The backend runs on AWS serverless (API Gateway, Lambda, S3, SQS,
+with an embedded web panel. Its pretend CAD viewport shows the picked STL in 3D, read in the
+browser with three.js (open parts show their inside in orange). The backend runs on AWS serverless (API Gateway, Lambda, S3, SQS,
 DynamoDB) and also fully locally with no AWS account.
 
 ## Tech stack
 
 - **Languages:** Python 3.12, TypeScript (strict)
-- **Frameworks and libraries:** FastAPI + Pydantic v2 (on Lambda via Mangum), boto3, trimesh + numpy for STL geometry, React 19 + Vite + TanStack Query, oidc-client-ts for sign-in; optional build123d (Open CASCADE) for STEP
+- **Frameworks and libraries:** FastAPI + Pydantic v2 (on Lambda via Mangum), boto3, trimesh + numpy for STL geometry, React 19 + Vite + TanStack Query, oidc-client-ts for sign-in, three.js for the 3D part preview; optional build123d (Open CASCADE) for STEP
 - **AWS services:** API Gateway (HTTP API with a JWT authorizer), Cognito (Google sign-in), Lambda (arm64), S3, SQS with dead-letter queues, DynamoDB, CloudWatch Logs and alarms, SNS, IAM; deployed with AWS SAM
 - **Testing tools:** pytest, pytest-cov, moto (fake AWS), mypy (strict), Playwright, `tsc`
 

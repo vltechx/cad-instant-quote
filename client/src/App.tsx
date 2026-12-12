@@ -1,7 +1,7 @@
-// A pretend CAD window: toolbar, an empty 3D viewport, and our plugin docked on the right.
+// A pretend CAD window: toolbar, a 3D viewport showing the picked part, and our plugin docked on the right.
 // Two ways to be signed in (see auth/config.ts): dev tokens for the local API, or Google via Cognito.
 
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { useQuoteNotifications } from './api/notifications';
 import { DEV_USERS, setToken } from './api/session';
@@ -9,15 +9,37 @@ import { cognitoLogoutUrl, type CognitoSettings } from './auth/config';
 import { AccountBar, SignInCard } from './auth/SignIn';
 import { PluginPanel } from './components/PluginPanel';
 
-function CadWindow({ fileName, children }: { fileName: string | null; children: ReactNode }) {
+// three.js is ~150 KB gzipped: load the viewer only when a part is opened, not for the sign-in screen.
+const PartViewer = lazy(() => import('./components/PartViewer'));
+
+const isStl = (file: File) => file.name.toLowerCase().endsWith('.stl');
+
+function Viewport({ file }: { file: File | null }) {
+  if (!file) return <div className="viewport-label">Open a part from the Instant Quote panel →</div>;
+  return (
+    <>
+      <div className="viewport-label">{file.name}</div>
+      {isStl(file) ? (
+        <Suspense fallback={<p className="viewer-note">Loading 3D preview…</p>}>
+          <PartViewer file={file} />
+        </Suspense>
+      ) : (
+        // STEP needs Open CASCADE to turn into triangles: several MB of WebAssembly in the browser.
+        <p className="viewer-note">No 3D preview for STEP files yet. The quote still works.</p>
+      )}
+    </>
+  );
+}
+
+function CadWindow({ file, children }: { file: File | null; children: ReactNode }) {
   return (
     <div className="cad">
       <header className="toolbar">
         <strong>CAD workspace</strong>
         <span className="muted">File · Edit · View · Insert · Tools · Apps</span>
       </header>
-      <main className="viewport" aria-label="3D viewport (simulated)">
-        <div className="viewport-label">{fileName ?? 'Open a part from the Instant Quote panel →'}</div>
+      <main className={file ? 'viewport has-part' : 'viewport'} aria-label="3D viewport">
+        <Viewport file={file} />
         <div className="axes" aria-hidden="true">
           <span className="axis-x">X</span>
           <span className="axis-y">Y</span>
@@ -32,7 +54,7 @@ function CadWindow({ fileName, children }: { fileName: string | null; children: 
 /** Local API: fake dev tokens, switchable in the debug drawer to show tenant isolation. */
 export function DevApp() {
   const [token, setTokenState] = useState(DEV_USERS[0]!.token);
-  const [fileName, setFileName] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
   const notifications = useQuoteNotifications(token);
 
   function changeToken(next: string) {
@@ -57,8 +79,8 @@ export function DevApp() {
   );
 
   return (
-    <CadWindow fileName={fileName}>
-      <PluginPanel token={token} identity={identity} notifications={notifications} onFileChosen={setFileName} />
+    <CadWindow file={file}>
+      <PluginPanel token={token} identity={identity} notifications={notifications} onFileChosen={setFile} />
     </CadWindow>
   );
 }
@@ -66,7 +88,7 @@ export function DevApp() {
 /** Deployed API: Google sign-in through Cognito. The access token stays in memory. */
 export function CognitoApp({ settings }: { settings: CognitoSettings }) {
   const auth = useAuth();
-  const [fileName, setFileName] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
   const token = auth.isAuthenticated ? (auth.user?.access_token ?? null) : null;
   // Set during render, not in an effect: the panel's queries start in its own effects, which run
   // before this component's, and they must already send the new token. Idempotent, so safe to repeat.
@@ -80,7 +102,7 @@ export function CognitoApp({ settings }: { settings: CognitoSettings }) {
 
   if (!token) {
     return (
-      <CadWindow fileName={null}>
+      <CadWindow file={null}>
         <aside className="panel">
           <header className="panel-header">
             <h1>Instant Quote</h1>
@@ -100,13 +122,13 @@ export function CognitoApp({ settings }: { settings: CognitoSettings }) {
   const email = String(auth.user?.profile.email ?? auth.user?.profile.sub ?? 'unknown');
   const identity = <p className="small">Signed in with Google as {email}. Your files and quotes belong to your own tenant.</p>;
   return (
-    <CadWindow fileName={fileName}>
+    <CadWindow file={file}>
       <PluginPanel
         token={token}
         identity={identity}
         account={<AccountBar email={email} onSignOut={() => void signOut()} />}
         notifications={notifications}
-        onFileChosen={setFileName}
+        onFileChosen={setFile}
       />
     </CadWindow>
   );

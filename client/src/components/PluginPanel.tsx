@@ -23,7 +23,8 @@ interface PluginPanelProps {
   /** cognito mode: "Signed in as … / Sign out", at the top of the panel. */
   account?: ReactNode;
   notifications: string;
-  onFileChosen: (name: string | null) => void;
+  /** The picked file itself, so the CAD window can show it in 3D. */
+  onFileChosen: (file: File | null) => void;
 }
 
 const messagesOf = (error: Error) => (error instanceof ApiError ? error.messages : [error.message]);
@@ -52,7 +53,7 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
     setQuoteId(null);
     upload.reset();
     createQuote.reset();
-    onFileChosen(picked?.name ?? null);
+    onFileChosen(picked);
     if (!picked) return;
     upload.mutate(
       { file: picked, onStage: (s, percent) => setStage({ stage: s, percent }) },

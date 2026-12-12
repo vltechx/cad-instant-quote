@@ -11,6 +11,12 @@ test('pick an STL file and get a quote', async ({ page }) => {
 
   await page.getByLabel(/Part file/).setInputFiles(sample('cube_10mm.stl'));
 
+  // The CAD viewport draws the part in 3D (three.js, from the file in the browser): a cube is 12 triangles.
+  const preview = page.getByRole('img', { name: '3D preview of cube_10mm.stl' });
+  await expect(preview).toHaveAttribute('data-state', 'ready');
+  await expect(preview).toHaveAttribute('data-triangles', '12');
+  await expect(preview.locator('canvas')).toBeVisible();
+
   // The button only appears once the file is uploaded and analyzed.
   const getQuote = page.getByRole('button', { name: 'Get quote' });
   await expect(getQuote).toBeEnabled({ timeout: 20_000 });

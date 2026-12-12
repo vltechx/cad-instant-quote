@@ -108,3 +108,11 @@ button.primary:disabled { opacity: 0.45; cursor: not-allowed; }
 .signin-error button.link { text-decoration: underline; }
 .account { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; background: var(--surface-2); border-radius: var(--radius); }
 button.link { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+
+/* 3D part preview (PartViewer): the canvas fills the viewport; the CSS grid makes way for the 3D one */
+.viewport.has-part { background-image: none; }
+.part-viewer { position: absolute; inset: 0; }
+.part-viewer canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+.part-viewer canvas:active { cursor: grabbing; }
+.viewport-label { z-index: 1; pointer-events: none; }
+.viewer-note { position: absolute; top: 40px; left: 12px; margin: 0; color: var(--text-muted); z-index: 1; }

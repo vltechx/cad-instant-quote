@@ -86,7 +86,7 @@ the CAD plugin:
   SSE-S3, block public access, lifecycle rule deleting uploads after 1 day); two SQS queues with
   dead-letter queues; two worker Lambdas triggered by SQS; DynamoDB tables for files, quotes, analyses
   and idempotency keys (on-demand billing, TTL on idempotency and old quotes).
-- **Client:** Vite + React 19 + TypeScript + TanStack Query.
+- **Client:** Vite + React 19 + TypeScript + TanStack Query; three.js for the STL preview (lazy chunk).
 - **Tooling:** `api/Makefile` with `make help` (default), `venv`, `install`, `run`, `test`, `build`,
   `deploy`, `delete`, `clean`. `.env.example` with placeholders.
 
