@@ -21,8 +21,9 @@ IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60
 QUOTE_RETRY_DELAY_SECONDS = 2  # quote worker re-queue delay while the analysis isn't ready
 QUOTE_MAX_ATTEMPTS = 30  # about a minute of waiting before the quote fails
 
-# Fake dev tokens for local use: "token=tenant:user,...". Not secrets: they only work in local mode
-# unless DEV_TOKENS is set explicitly. Two users in "acme" show that ownership is per tenant.
+# Fake dev tokens for local use: "token=tenant:user,...". Not secrets: they only work in local mode.
+# aws mode ignores DEV_TOKENS entirely and uses Google sign-in (Cognito). Two users in "acme" show
+# that ownership is per tenant.
 LOCAL_DEV_TOKENS = "dev-acme-alice=acme:alice,dev-acme-carol=acme:carol,dev-globex-bob=globex:bob"
 
 
@@ -57,8 +58,8 @@ class Settings:
         return cls(
             app_mode=mode,
             allowed_origins=env.get("ALLOWED_ORIGINS", ""),
-            # In aws mode there is no default: with DEV_TOKENS unset, every call gets 401.
-            dev_tokens=env.get("DEV_TOKENS", LOCAL_DEV_TOKENS if mode == "local" else ""),
+            # aws mode: never read, so a leftover DEV_TOKENS variable can't open the API.
+            dev_tokens=env.get("DEV_TOKENS", LOCAL_DEV_TOKENS) if mode == "local" else "",
             public_base_url=env.get("PUBLIC_BASE_URL", cls.public_base_url).rstrip("/"),
             step_enabled=step.lower() == "true" if step is not None else _step_installed(),
             partner_webhook_url=env.get("PARTNER_WEBHOOK_URL", ""),

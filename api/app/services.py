@@ -74,7 +74,7 @@ def build_aws_services(settings: Settings) -> Services:
     dynamodb = boto3.client("dynamodb")
     return Services(
         settings=settings,
-        dev_tokens=parse_dev_tokens(settings.dev_tokens),
+        dev_tokens={},  # aws mode: callers come from Cognito token claims (see auth.get_caller)
         store=DynamoStore(dynamodb, settings.files_table, settings.quotes_table, settings.idempotency_table),
         analyses=DynamoAnalysisStore(dynamodb, settings.analyses_table),
         storage=S3Storage(settings.bucket_name, s3),

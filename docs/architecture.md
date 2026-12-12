@@ -106,14 +106,15 @@ Errors use FastAPI's shape, `{"detail": ...}`: **400** bad input (file type, siz
 token, **404** not found *or not yours*, **409** file not uploaded yet, **422** validation, failed
 file, or idempotency mismatch. Every response carries `X-Correlation-ID`.
 
-Interactive docs: `http://localhost:8000/docs` (use **Authorize** with `dev-acme-alice`).
+Interactive docs: `http://localhost:8000/docs` (use **Authorize** with `dev-acme-alice`). On AWS, `/docs`
+is public too; **Authorize** then needs a Cognito access token.
 
 ## Design rules, and why
 
 | Rule | Where | Why |
 |---|---|---|
 | `/v1` in every path | `files.py`, `quotes.py` | Plugins in the field update slowly. A breaking change ships as `/v2` while `/v1` keeps serving old installs. |
-| Token in `Authorization`, never in the URL | `auth.py` | URLs land in browser history, proxy and access logs. One dependency (`get_caller`) does the check, so swapping dev tokens for OAuth/JWT touches one function. |
+| Token in `Authorization`, never in the URL | `auth.py` | URLs land in browser history, proxy and access logs. One dependency (`get_caller`) does the check: dev tokens locally, Cognito JWT claims on AWS (verified by API Gateway before Lambda runs). Adding Google sign-in touched only that function. |
 | 404, not 403, for someone else's file or quote | `get_owned_file`, `get_owned_quote` | A 403 confirms the ID exists. Same answer for "missing" and "not yours" means IDs can't be probed. |
 | Ownership by tenant, not user | same | Colleagues in one organisation share parts and quotes; organisations never see each other's. |
 | Tenant prefix in keys: `{tenant}/{file_id}/{name}` | `storage.py` | IAM, lifecycle rules and audits can work per tenant, and the file ID is readable from the key. |
@@ -196,8 +197,9 @@ ECR repository (`sam deploy --resolve-image-repos`). Locally, `make install-step
 - **Redis (ElastiCache) in front of the analysis store** for sub-millisecond reads on hot parts. Not
   used here: it isn't serverless and costs money even when idle. `AnalysisStore` is an interface, so
   a read-through cache slots in without touching the workers.
-- **OAuth 2 / OIDC with JWTs** (e.g. Cognito or the customer's IdP) checked by an API Gateway
-  authorizer, with tenant and scopes as claims. Only `get_caller` changes.
+- **Organisation tenants and roles**: today each Google user is their own tenant. A real system would
+  map users to their organisation (Cognito groups, a custom attribute, or the customer's own IdP via
+  SAML/OIDC) and check scopes per route. Only `get_caller` changes.
 - **Per-partner rate limits and quotas** (API Gateway usage plans or a token bucket per tenant),
   instead of one shared throttle.
 - **Multipart upload** for big assemblies (S3 multipart with pre-signed part URLs, resumable).

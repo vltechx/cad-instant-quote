@@ -16,8 +16,8 @@ DynamoDB) and also fully locally with no AWS account.
 ## Tech stack
 
 - **Languages:** Python 3.12, TypeScript (strict)
-- **Frameworks and libraries:** FastAPI + Pydantic v2 (on Lambda via Mangum), boto3, trimesh + numpy for STL geometry, React 19 + Vite + TanStack Query; optional build123d (Open CASCADE) for STEP
-- **AWS services:** API Gateway (HTTP API), Lambda (arm64), S3, SQS with dead-letter queues, DynamoDB, CloudWatch Logs, IAM; deployed with AWS SAM
+- **Frameworks and libraries:** FastAPI + Pydantic v2 (on Lambda via Mangum), boto3, trimesh + numpy for STL geometry, React 19 + Vite + TanStack Query, oidc-client-ts for sign-in; optional build123d (Open CASCADE) for STEP
+- **AWS services:** API Gateway (HTTP API with a JWT authorizer), Cognito (Google sign-in), Lambda (arm64), S3, SQS with dead-letter queues, DynamoDB, CloudWatch Logs and alarms, SNS, IAM; deployed with AWS SAM
 - **Testing tools:** pytest, pytest-cov, moto (fake AWS), mypy (strict), Playwright, `tsc`
 
 ## Architecture
@@ -25,7 +25,8 @@ DynamoDB) and also fully locally with no AWS account.
 ```mermaid
 flowchart TB
     C["CAD plugin simulator<br/>(React)"]
-    API["HTTP API<br/>(FastAPI on Lambda)"]
+    G["Google sign-in<br/>(Cognito)"]
+    API["HTTP API + JWT check<br/>(FastAPI on Lambda)"]
     S3[("S3<br/>private uploads")]
     U["on_file_uploaded<br/>(Lambda)"]
     FQ[["file queue<br/>SQS + DLQ"]]
@@ -35,6 +36,7 @@ flowchart TB
     Q["quote worker<br/>(Lambda)"]
     QT[("quotes table<br/>DynamoDB")]
 
+    C -- "0 sign in (AWS only)" --> G
     C -- "1-2 POST /v1/files" --> API
     C -- "3 upload (pre-signed POST)" --> S3
     S3 -- "4 object created" --> U --> FQ --> D
@@ -86,8 +88,13 @@ yet, 422 validation or idempotency mismatch. Interactive docs at `/docs` when ru
 
 - **`/v1` in every path.** A breaking change ships as `/v2` while plugins already installed keep using `/v1`.
 - **Token in the `Authorization` header, never in the URL.** URLs end up in logs and browser history.
-  One dependency (`get_caller`) maps the token to `{tenant_id, user_id}`, so OAuth/JWT would replace
-  only that.
+  One dependency (`get_caller`) maps the caller to `{tenant_id, user_id}`: fake dev tokens locally,
+  verified Cognito claims on AWS. Swapping one for the other touched only that function.
+- **Google sign-in, checked before Lambda runs.** On AWS, API Gateway's JWT authorizer verifies the
+  Cognito access token on every `/v1` call; a missing or bad token gets 401 without invoking Lambda.
+  Only CORS preflight (`OPTIONS`) skips the check, because browsers never send a token with it; the
+  app answers it for allowed origins only. The browser uses Authorization Code + PKCE (no client secret) and keeps tokens in memory only.
+  Details in [Sign-in](#sign-in-google-through-cognito).
 - **404, not 403, plus tenant isolation.** Another organisation's file or quote looks exactly like one
   that doesn't exist, so IDs can't be probed. Ownership is checked per tenant, not just per user.
 - **Tenant-prefixed S3 keys** `{tenant_id}/{file_id}/{name}`. They allow per-tenant policies and
@@ -155,17 +162,19 @@ Docker (SAM builds inside a Lambda-like container) and Python 3.12.
 
 ```bash
 cd api
-make tokens >> .env     # random bearer tokens for the cloud API (.env is never committed)
+# First set up Google sign-in: see "Sign-in" below (a Google OAuth client and three values in .env).
 echo 'ALARM_EMAIL=you@example.com' >> .env   # optional: where alarms send email (confirm the first one)
 make deploy             # tests, sam build, then sam deploy (shows the change set and asks first)
 make delete             # removes everything again
 ```
 
-Then point the client at it in `client/.env.local` (never committed), using the `ApiUrl` output and
-your tokens: see [client/.env.example](client/.env.example).
+Then point the client at it in `client/.env.local` (never committed), using the stack's outputs:
+see [client/.env.example](client/.env.example).
 
 **What it creates** in us-east-2 (change it in `samconfig.toml`):
-- an HTTP API (throttled to 5 req/s, burst 10, on every route);
+- an HTTP API (throttled to 5 req/s, burst 10, on every route), with a Cognito JWT authorizer on `/v1/*`;
+- a Cognito user pool (Lite tier) with Google as the only sign-in, a login domain, an app client for
+  the browser, and a small sign-in Lambda that enforces the email allowlist;
 - four arm64 Lambdas, each with its own least-privilege role and a 14-day log group. The API and the
   upload trigger have reserved concurrency (2 each); the two workers are capped at 2 by their SQS triggers;
 - one private S3 bucket (encrypted, public access blocked, HTTPS only, uploads deleted after 1 day);
@@ -181,6 +190,47 @@ monthly budget alarm (Billing → Budgets) with email alerts at 80% and 100%. If
 concurrency limit is only 10, use `make deploy RESERVED_CONCURRENCY=0` (AWS keeps 100 unreserved,
 so the two reservations need a limit of at least 104).
 
+## Sign-in (Google through Cognito)
+
+Locally nothing changes: `make run` and `npm run dev` use fake dev tokens. On AWS, only people who sign
+in with Google (and, if you set it, whose email is on your allowlist) can call `/v1`. `/health` and
+`/docs` stay public.
+
+**How it works.** The client sends you to Cognito's login domain, which hands off straight to Google.
+Google sends you back through Cognito to the client with a one-time code, and the client swaps the code
+(plus its PKCE verifier) for tokens. Every API call carries the access token; API Gateway checks its
+signature, issuer, expiry and app client before Lambda runs. The API reads the user's `sub` from the
+verified claims, and **each user is their own tenant**, so tenant isolation and 404-not-403 work as
+before. A sign-in Lambda refuses emails that aren't in `ALLOWED_EMAILS`, at sign-in and at every token
+refresh. Tokens are kept in memory, not in `localStorage`: a page reload means one more click on
+"Sign in with Google" (no password, Google and Cognito remember you), and an injected script finds
+nothing stored.
+
+**Cost.** Cognito's Lite tier is free for up to 10,000 monthly active users who sign in with a social
+provider like Google, with no 12-month expiry, and it's available on the AWS Free plan. The prefix login
+domain, the JWT authorizer and the sign-in Lambda are free at this size. A Google OAuth client is free.
+
+**Setup.**
+1. Pick a login domain prefix: `cd api && make auth-prefix >> .env`. Your Cognito domain will be
+   `https://<prefix>.auth.us-east-2.amazoncognito.com`.
+2. In Google Cloud Console (any project; no billing needed):
+   - *Google Auth Platform → Branding / Audience*: an **External** app in **Testing** mode, with your
+     Google account as a **test user**. Only test users can sign in while it's in Testing.
+   - *Clients → Create client → Web application*. Authorized JavaScript origin:
+     `https://<prefix>.auth.us-east-2.amazoncognito.com`. Authorized redirect URI:
+     `https://<prefix>.auth.us-east-2.amazoncognito.com/oauth2/idpresponse`.
+3. Put the client ID and secret in `api/.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and
+   your email in `ALLOWED_EMAILS` (comma-separated for more). They go to CloudFormation as hidden
+   (NoEcho) parameters; the secret only ever reaches Cognito, never the browser.
+4. `make deploy`.
+5. In `client/.env.local`: `VITE_AUTH_MODE=cognito`, `VITE_API_URL` (output `ApiUrl`), and
+   `VITE_COGNITO_AUTHORITY`, `VITE_COGNITO_CLIENT_ID`, `VITE_COGNITO_DOMAIN` (outputs `CognitoAuthority`,
+   `CognitoClientId`, `CognitoDomain`). All public. Then `npm run dev` and sign in.
+
+To host the client later (for example on Vercel), set `WEB_APP_ORIGIN` in `api/.env` to its https
+origin and deploy again: that adds it to the sign-in callback URLs and to CORS. Give the host the same
+five `VITE_` variables; none of them is a secret.
+
 I deployed it to my own account to smoke-test it. Prices, cache hits, tenant 404s and idempotent
 retries matched the local run. There's no public demo.
 
@@ -188,10 +238,10 @@ retries matched the local run. There's no public demo.
 
 | Level | Command | What it covers |
 |---|---|---|
-| Unit | `make test-unit` | Geometry (volume, bounding box, watertight, build-volume fit), pricing, request validation, the auth token parser, hashing and the analysis key, idempotency claims, storage keys, correlation IDs, the SAM template's DLQ, bucket, concurrency, TTL and alarm settings |
-| Integration | `make test-integration` | Every API route with the in-memory store and queues; request size (413) and ID length (422) limits, also through the Lambda handler; the upload handler and both workers (dedupe, re-queue, dead letters, duplicates); notifications and signed webhooks; the AWS wrappers against `moto` (pre-signed POST policy, SQS, DynamoDB conditional writes and TTL) |
+| Unit | `make test-unit` | Geometry (volume, bounding box, watertight, build-volume fit), pricing, request validation, the dev token parser, Cognito claims → caller (access tokens only, one tenant per user), the sign-in allowlist, hashing and the analysis key, idempotency claims, storage keys, correlation IDs, the SAM template's DLQ, bucket, concurrency, TTL, alarm, Cognito, authorizer and CORS settings |
+| Integration | `make test-integration` | Every API route with the in-memory store and queues; request size (413) and ID length (422) limits, also through the Lambda handler; aws mode reading the caller from authorizer claims through Mangum (and 401 without them, even with a dev token); the upload handler and both workers (dedupe, re-queue, dead letters, duplicates); notifications and signed webhooks; the AWS wrappers against `moto` (pre-signed POST policy, SQS, DynamoDB conditional writes and TTL) |
 | End-to-end (API) | `make test-e2e` | The whole flow in local mode: register → upload → storage event → DFM worker → analyzed → POST quote → quote worker → ready, with one correlation ID followed through both queues and every log line |
-| End-to-end (browser) | `cd client && npm run test:e2e` | Playwright starts the API and the client, picks `cube_10mm.stl` in a real browser and waits for $25.30 |
+| End-to-end (browser) | `cd client && npm run test:e2e` | Playwright starts the API and the client, picks `cube_10mm.stl` in a real browser and waits for $25.30. A second test runs the client in cognito mode: "Sign in with Google" must go to Cognito with PKCE and Google preselected, with no dev tokens, no stored tokens and no API calls (Cognito is stubbed, so no Google account is needed) |
 | Client types | `cd client && npm run typecheck` | Strict TypeScript for the app and the browser test |
 | Coverage | `make coverage` | All Python tests, with branch coverage per module (HTML report in `api/htmlcov/`) |
 
@@ -203,8 +253,8 @@ it, run `npx playwright install chromium` and set `E2E_BROWSER_CHANNEL=chromium`
 
 This is a teaching-sized system, not a product. The main gaps:
 
-- **Auth:** the bearer tokens are fixed dev tokens. A real system would use OAuth/OIDC with JWTs,
-  checked by an API Gateway authorizer.
+- **Tenants:** each signed-in user is their own tenant. A real system would map users to their
+  organisation (Cognito groups, a custom attribute or the customer's own IdP), with roles and scopes.
 - **Caching:** analyses live in DynamoDB only. A real system would put a Redis cache in front.
 - **Push on AWS:** the client polls. An API Gateway WebSocket API would push `quote.ready`.
 - **Big files:** a single pre-signed POST, capped at 50 MB. Large assemblies need multipart,

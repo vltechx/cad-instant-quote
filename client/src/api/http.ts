@@ -50,12 +50,13 @@ export async function apiRequest<T>(path: string, { method = 'GET', body, header
   const log = (status: number | 'network error', echoed?: string | null) =>
     recordCall({ method, path, status, correlationId: echoed ?? correlationId, ms: Math.round(performance.now() - started) });
 
+  const token = getToken();
   let res: Response;
   try {
     res = await fetch(`${apiBaseUrl()}${path}`, {
       method,
       headers: {
-        Authorization: `Bearer ${getToken()}`, // never in the URL
+        ...(token ? { Authorization: `Bearer ${token}` } : {}), // never in the URL
         'X-Correlation-ID': correlationId,
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...headers,

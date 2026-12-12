@@ -1,7 +1,9 @@
-// Who the simulator is signed in as, and where the API lives.
-// By default: the API's fake local tokens (see api/app/config.py), which only work in local mode.
-// For a deployed API, set VITE_DEV_TOKENS in .env.local (never committed) to your own tokens.
-// Switching user in the debug drawer shows tenant isolation: globex gets 404 for acme's file.
+// The bearer token the API calls send, and where the API lives.
+// - dev mode: the API's fake local tokens (see api/app/config.py), which only work in local mode.
+//   Switching user in the debug drawer shows tenant isolation: globex gets 404 for acme's file.
+// - cognito mode: the signed-in user's Cognito access token, set by the app after Google sign-in.
+//   VITE_DEV_TOKENS is not read at all.
+
 
 export interface DevUser {
   token: string;
@@ -24,15 +26,19 @@ function parseUsers(value: string | undefined): DevUser[] {
   return users.length > 0 ? users : LOCAL_USERS;
 }
 
-export const DEV_USERS: DevUser[] = parseUsers(import.meta.env.VITE_DEV_TOKENS);
+// Compared on import.meta.env directly (not via AUTH_MODE) so that Vite inlines both values and the
+// minifier drops this branch from a cognito build: VITE_DEV_TOKENS can't end up in that bundle.
+export const DEV_USERS: DevUser[] =
+  import.meta.env.VITE_AUTH_MODE === 'cognito' ? [] : parseUsers(import.meta.env.VITE_DEV_TOKENS);
 
-let currentToken = DEV_USERS[0]!.token;
+// In memory only, never in localStorage.
+let currentToken: string | null = DEV_USERS[0]?.token ?? null;
 
-export function getToken(): string {
+export function getToken(): string | null {
   return currentToken;
 }
 
-export function setToken(token: string): void {
+export function setToken(token: string | null): void {
   currentToken = token;
 }
 

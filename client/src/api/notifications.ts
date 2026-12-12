@@ -24,11 +24,13 @@ function notificationsUrl(): string {
   return `${apiBaseUrl().replace(/^http/, 'ws')}/v1/notifications`;
 }
 
-export function useQuoteNotifications(token: string): NotificationState {
+/** `enabled` is false in cognito mode: the deployed API has no WebSocket, so don't even try. */
+export function useQuoteNotifications(token: string, enabled = true): NotificationState {
   const queryClient = useQueryClient();
-  const [state, setState] = useState<NotificationState>('connecting');
+  const [state, setState] = useState<NotificationState>(enabled ? 'connecting' : 'polling only');
 
   useEffect(() => {
+    if (!enabled) return;
     let socket: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let retryMs = 1000;
@@ -65,7 +67,7 @@ export function useQuoteNotifications(token: string): NotificationState {
       clearTimeout(retryTimer);
       socket?.close();
     };
-  }, [token, queryClient]);
+  }, [token, enabled, queryClient]);
 
   return state;
 }

@@ -13,6 +13,7 @@ from typing import Any, Final, Literal
 import boto3
 import pytest
 from fastapi.testclient import TestClient
+from mangum import Mangum
 from moto import mock_aws
 
 from app.common import utcnow
@@ -25,7 +26,7 @@ from app.storage import S3Storage
 from app.store import DynamoAnalysisStore, DynamoStore
 from app.workers import dfm_worker, quote_worker
 from app.workers.on_file_uploaded import handle_s3_event, s3_object_created_event
-from conftest import ALICE, BOB, auth, read_sample
+from conftest import ALICE, ALICE_SUB, BOB, auth, authorizer_event, aws_client, read_sample
 
 REGION: Final[Literal["us-east-2"]] = "us-east-2"
 BUCKET = "cad-instant-quote-uploads-test"
@@ -57,7 +58,6 @@ def aws(monkeypatch: pytest.MonkeyPatch) -> Iterator[Settings]:
             )
         yield Settings(
             app_mode="aws",
-            dev_tokens="dev-acme-alice=acme:alice,dev-globex-bob=globex:bob",
             bucket_name=BUCKET,
             files_table=TABLES["files"],
             quotes_table=TABLES["quotes"],
@@ -145,8 +145,8 @@ def test_quote_records_get_a_ttl(aws: Settings) -> None:
     """The quotes table's TTL attribute must be set, or old quotes would be kept forever."""
     app = create_app(aws)
     services: Services = app.state.services
-    file_id = full_upload(TestClient(app), services, aws)
-    quote_id = TestClient(app).post(
+    file_id = full_upload(aws_client(app), services, aws)
+    quote_id = aws_client(app).post(
         "/v1/quotes",
         json={"file_ids": [file_id], "material": "PA12", "process": "SLS", "quantity": 1},
         headers={**auth(ALICE), "Idempotency-Key": "key-ttl-0001"},
@@ -161,7 +161,7 @@ def test_quote_records_get_a_ttl(aws: Settings) -> None:
 def test_file_records_expire_30_days_after_registration(aws: Settings) -> None:
     """The files table's TTL, counted from registration: status updates must not push it back."""
     app = create_app(aws)
-    file_id = full_upload(TestClient(app), app.state.services, aws)  # registered, then updated twice
+    file_id = full_upload(aws_client(app), app.state.services, aws)  # registered, then updated twice
 
     item = boto3.client("dynamodb").get_item(TableName="files", Key={"pk": {"S": file_id}})["Item"]
     record = FileRecord.model_validate_json(item["body"]["S"])
@@ -186,7 +186,7 @@ def full_upload(client: TestClient, services: Services, aws: Settings) -> str:
 
 def test_full_flow_in_aws_mode(aws: Settings) -> None:
     app = create_app(aws)
-    client = TestClient(app)
+    client = aws_client(app)  # ALICE and BOB are two Cognito users, so two tenants
     services: Services = app.state.services
     assert not any(getattr(r, "path", "") == "/local/uploads" for r in app.routes)  # local-only route is gone
 
@@ -207,8 +207,73 @@ def test_full_flow_in_aws_mode(aws: Settings) -> None:
     assert (quote["status"], quote["total_usd"]) == ("ready", 25.30)
 
 
-def test_aws_mode_without_dev_tokens_rejects_everyone(aws: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_aws_mode_ignores_dev_tokens(aws: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Once Cognito is on, the local dev tokens (or a leftover DEV_TOKENS variable) open nothing."""
     monkeypatch.setenv("APP_MODE", "aws")
-    monkeypatch.delenv("DEV_TOKENS", raising=False)
+    monkeypatch.setenv("DEV_TOKENS", "dev-acme-alice=acme:alice")
+    assert Settings.from_env().dev_tokens == ""
 
-    assert Settings.from_env().dev_tokens == ""  # no built-in tokens in the cloud
+    response = TestClient(create_app(aws)).get("/v1/files/fil_x", headers=auth(ALICE))  # no authorizer claims
+
+    assert response.status_code == 401
+
+
+def lambda_event(method: str, path: str, sub: str | None, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """An HTTP API (payload 2.0) event as API Gateway sends it, with the authorizer's claims if `sub` is given."""
+    event: dict[str, Any] = {
+        "version": "2.0",
+        "routeKey": "ANY /v1/{proxy+}",
+        "rawPath": path,
+        "rawQueryString": "",
+        "headers": {"content-type": "application/json"},
+        "requestContext": {
+            "http": {"method": method, "path": path, "protocol": "HTTP/1.1", "sourceIp": "127.0.0.1", "userAgent": "pytest"},
+            "requestId": "test-request-id",
+            "stage": "$default",
+        },
+        "body": json.dumps(body) if body is not None else None,
+        "isBase64Encoded": False,
+    }
+    if sub:
+        event["requestContext"]["authorizer"] = authorizer_event(sub)["requestContext"]["authorizer"]
+    return event
+
+
+def test_lambda_reads_the_caller_from_authorizer_claims(aws: Settings) -> None:
+    """Through Mangum, as on AWS: the user's Cognito `sub` becomes their tenant, and the S3 key's prefix."""
+    handler = Mangum(create_app(aws), lifespan="off")
+    body = {"name": "cube_10mm.stl", "size_bytes": 1397, "content_type": "model/stl"}
+
+    response = handler(lambda_event("POST", "/v1/files", ALICE_SUB, body), object())  # type: ignore[arg-type]
+
+    assert response["statusCode"] == 201
+    assert json.loads(response["body"])["upload_fields"]["key"].startswith(f"{ALICE_SUB}/")
+
+
+def test_lambda_answers_cors_preflight_without_a_token(aws: Settings) -> None:
+    """The OPTIONS route has no JWT check, so the app must answer preflight itself: allowed origin only."""
+    handler = Mangum(create_app(aws), lifespan="off")
+    preflight = {"access-control-request-method": "POST", "access-control-request-headers": "authorization,content-type"}
+
+    def ask(origin: str) -> dict[str, Any]:
+        event = lambda_event("OPTIONS", "/v1/files", sub=None)
+        event["routeKey"] = "OPTIONS /v1/{proxy+}"
+        event["headers"] = {"origin": origin, **preflight}
+        return handler(event, object())  # type: ignore[arg-type]
+
+    allowed = ask("http://localhost:5173")
+    assert allowed["statusCode"] == 200
+    assert allowed["headers"]["access-control-allow-origin"] == "http://localhost:5173"
+    assert "authorization" in allowed["headers"]["access-control-allow-headers"].lower()
+
+    other = ask("https://evil.example")
+    assert other["statusCode"] == 400
+    assert "access-control-allow-origin" not in other["headers"]
+
+
+def test_lambda_without_authorizer_claims_is_401(aws: Settings) -> None:
+    handler = Mangum(create_app(aws), lifespan="off")
+
+    response = handler(lambda_event("GET", "/v1/files/fil_x", sub=None), object())  # type: ignore[arg-type]
+
+    assert response["statusCode"] == 401

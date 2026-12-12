@@ -110,6 +110,41 @@ class Api:
         runner.run_until_idle()
 
 
+# ---- aws mode: a stand-in for API Gateway's JWT authorizer ----
+# Cognito users in tests: the bearer token stands for a verified access token whose `sub` is below.
+ALICE_SUB = "a1a1a1a1-0000-4000-8000-000000000001"
+BOB_SUB = "b2b2b2b2-0000-4000-8000-000000000002"
+
+
+def authorizer_event(sub: str, token_use: str = "access") -> dict[str, Any]:
+    """The part of an HTTP API (payload 2.0) Lambda event that a JWT authorizer fills in."""
+    claims = {"sub": sub, "token_use": token_use, "client_id": "test-web-client", "scope": "openid email profile"}
+    return {"requestContext": {"authorizer": {"jwt": {"claims": claims}}}}
+
+
+class FakeJwtAuthorizer:
+    """Wraps the app like API Gateway does in aws mode: a known bearer token becomes verified claims
+    in scope["aws.event"] (where Mangum puts the Lambda event). Any other request passes through
+    without claims, so the app's own 401 is tested too (real API Gateway would stop it earlier)."""
+
+    def __init__(self, app: FastAPI, subs: dict[str, str]) -> None:
+        self.app = app
+        self.subs = subs
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http":
+            header = dict(scope["headers"]).get(b"authorization", b"").decode()
+            sub = self.subs.get(header.removeprefix("Bearer "))
+            if sub:
+                scope = {**scope, "aws.event": authorizer_event(sub)}
+        await self.app(scope, receive, send)
+
+
+def aws_client(app: FastAPI) -> TestClient:
+    """A TestClient for an aws-mode app, behind the fake authorizer: ALICE and BOB are two Cognito users."""
+    return TestClient(FakeJwtAuthorizer(app, {ALICE: ALICE_SUB, BOB: BOB_SUB}))
+
+
 @pytest.fixture
 def api(client: TestClient, services: Services) -> Api:
     return Api(client, services)
@@ -142,7 +177,14 @@ def logs() -> Iterator[LogCapture]:
 
 # ---------------------------------------------------------------- test levels (make test-unit / -integration / -e2e)
 LEVELS = ("unit", "integration", "e2e")
-MODULE_LEVEL = {"test_analysis": "unit", "test_pricing": "unit", "test_units": "unit", "test_template": "unit", "test_e2e": "e2e"}
+MODULE_LEVEL = {
+    "test_analysis": "unit",
+    "test_pricing": "unit",
+    "test_units": "unit",
+    "test_template": "unit",
+    "test_auth": "unit",
+    "test_e2e": "e2e",
+}
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

@@ -6,7 +6,7 @@
 // Angular analogy: this is a smart component; the hooks from api/ are its injected services, and
 // TanStack Query's useQuery is roughly an observable of the server state with caching and polling built in.
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useFileStatus, useUploadFile, type UploadStage } from '../api/files';
 import { ApiError } from '../api/http';
 import { useCreateQuote, useQuote } from '../api/quotes';
@@ -16,15 +16,19 @@ import { DfmChecklist, ErrorMessage, MeasurementsPanel, QuoteResult } from './Re
 import { StatusSteps, type Progress } from './StatusSteps';
 
 interface PluginPanelProps {
+  /** Part of the query keys, so queries refetch when the user changes. */
   token: string;
-  onTokenChange: (token: string) => void;
+  /** Shown in the debug drawer: the dev user switcher, or the signed-in account. */
+  identity: ReactNode;
+  /** cognito mode: "Signed in as … / Sign out", at the top of the panel. */
+  account?: ReactNode;
   notifications: string;
   onFileChosen: (name: string | null) => void;
 }
 
 const messagesOf = (error: Error) => (error instanceof ApiError ? error.messages : [error.message]);
 
-export function PluginPanel({ token, onTokenChange, notifications, onFileChosen }: PluginPanelProps) {
+export function PluginPanel({ token, identity, account, notifications, onFileChosen }: PluginPanelProps) {
   const [stage, setStage] = useState<{ stage: UploadStage; percent?: number }>({ stage: 'registering' });
   const [fileId, setFileId] = useState<string | null>(null);
   const [material, setMaterial] = useState<Material>('PA12');
@@ -80,6 +84,7 @@ export function PluginPanel({ token, onTokenChange, notifications, onFileChosen 
         <h1>Instant Quote</h1>
         <p className="muted small">CAD plugin simulator (a real plugin would be C#/C++ with an embedded web panel)</p>
       </header>
+      {account}
 
       <label className="field">
         Part file (.stl, or .step/.stp with STEP support)
@@ -131,8 +136,7 @@ export function PluginPanel({ token, onTokenChange, notifications, onFileChosen 
       {quote.data && <QuoteResult quote={quote.data} />}
 
       <DebugDrawer
-        token={token}
-        onTokenChange={onTokenChange}
+        identity={identity}
         notifications={notifications}
         ids={[
           { label: 'File ID', value: fileId },

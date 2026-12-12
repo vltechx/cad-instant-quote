@@ -160,10 +160,16 @@ cad-instant-quote/
   `client/.env.local`. `make delete` removes the stack.
 - Change from the brief: S3 invokes `on_file_uploaded` directly; it feeds the file queue in front of
   the DFM worker (see docs/architecture.md, "One change from the brief").
-- Abuse/cost limits (2026-12-11, not deployed yet): reserved concurrency on the upload trigger too,
+- Abuse/cost limits (deployed 2026-12-11; alarm email confirmed): reserved concurrency on the upload trigger too,
   413 for bodies over 64 KB (before auth), 422 for IDs over 64 chars, files-table TTL 30 days, five
   CloudWatch alarms + SNS (email from `ALARM_EMAIL` in gitignored `api/.env`, NoEcho parameter).
   AWS Budgets alarm is not set up yet; on the Free plan it must exclude credits.
+- Google sign-in (deployed 2026-12-11, tested on localhost): Cognito Lite user pool, Google only, PKCE
+  public client, JWT authorizer on `ANY /v1/{proxy+}` (`$default` stays public: /health, /docs), CORS in
+  API Gateway. `OPTIONS /v1/{proxy+}` has no authorizer, else CORS preflight (no token) gets 401; the
+  app answers it for allowed origins only. Google OAuth client lives in an existing Google Cloud project. aws mode: caller = Cognito `sub` (one tenant per user, access tokens only); DEV_TOKENS
+  ignored. Allowlist via a V1_0 pre-token-generation Lambda (`ALLOWED_EMAILS`). Client: `VITE_AUTH_MODE`
+  dev|cognito, oidc-client-ts + react-oidc-context, tokens in memory. Google values only in api/.env.
 - Extras beyond the brief: `mypy --strict` in `make test`; WebSocket auth by first message + Origin
   check; HMAC partner webhooks; `expired` quote status; multi-file quotes (one line per file).
 

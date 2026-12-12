@@ -2,18 +2,17 @@
 // Paste a correlation ID into the API logs (or CloudWatch Logs Insights) to follow one request
 // through the API, the queue and the workers.
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useDebugLog } from '../api/debugLog';
-import { DEV_USERS } from '../api/session';
 
 interface DebugDrawerProps {
-  token: string;
-  onTokenChange: (token: string) => void;
+  /** Who is calling: the dev user switcher, or the signed-in Google account. */
+  identity: ReactNode;
   ids: { label: string; value: string | null }[];
   notifications: string;
 }
 
-export function DebugDrawer({ token, onTokenChange, ids, notifications }: DebugDrawerProps) {
+export function DebugDrawer({ identity, ids, notifications }: DebugDrawerProps) {
   const [open, setOpen] = useState(false);
   const calls = useDebugLog();
 
@@ -24,17 +23,7 @@ export function DebugDrawer({ token, onTokenChange, ids, notifications }: DebugD
       </button>
       {open && (
         <div className="debug-body">
-          <label className="field">
-            Signed in as (dev token)
-            <select value={token} onChange={(e) => onTokenChange(e.target.value)}>
-              {DEV_USERS.map((u) => (
-                <option key={u.token} value={u.token}>
-                  {u.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="muted small">Switch to bob @ globex: acme's file and quote answer 404, not 403.</p>
+          {identity}
           <dl className="rows small">
             {ids.map(({ label, value }) => (
               <div key={label} className="row">

@@ -73,11 +73,19 @@ def test_upload_bucket_is_private_encrypted_and_short_lived(resources: dict[str,
 
 
 def test_every_function_has_a_concurrency_cap(resources: dict[str, Any]) -> None:
-    """SQS workers are capped by their trigger; everything else (API, S3 upload trigger) by reserved concurrency."""
+    """SQS workers are capped by their trigger; the API and the S3 upload trigger by reserved concurrency.
+
+    The one exception is the Cognito sign-in trigger: only Cognito can invoke it (its permission names
+    the user pool), at sign-in and token refresh, which Cognito rate-limits itself.
+    """
+    cognito_trigger = resources["UserPool"]["Properties"]["LambdaConfig"]["PreTokenGenerationConfig"]["LambdaArn"]
     for name, function in of_type(resources, "AWS::Serverless::Function").items():
         props = function["Properties"]
         sqs = [e["Properties"] for e in props.get("Events", {}).values() if e["Type"] == "SQS"]
-        if sqs:
+        if cognito_trigger == f"{name}.Arn":
+            assert "Events" not in props, name  # no public or queue trigger
+            assert resources["PreTokenGenerationPermission"]["Properties"]["Principal"] == "cognito-idp.amazonaws.com"
+        elif sqs:
             assert all(e["ScalingConfig"]["MaximumConcurrency"] == 2 for e in sqs), name
         else:
             assert props["ReservedConcurrentExecutions"] == ["ReserveConcurrency", "ReservedConcurrency", "AWS::NoValue"], name
@@ -114,3 +122,67 @@ def test_alarm_email_is_optional_and_hidden(template: dict[str, Any], resources:
     subscription = resources["AlertsEmailSubscription"]
     assert subscription["Condition"] == "HasAlarmEmail"
     assert subscription["Properties"]["Endpoint"] == "AlarmEmail"
+
+
+# ---- Google sign-in (Cognito) ----
+
+
+def test_v1_routes_need_a_cognito_token_and_the_rest_is_public(resources: dict[str, Any]) -> None:
+    events = resources["ApiFunction"]["Properties"]["Events"]
+    assert events["V1Api"]["Properties"] == {"Path": "/v1/{proxy+}", "Method": "ANY", "Auth": {"Authorizer": "CognitoJwt"}}
+    # CORS preflight carries no token, so OPTIONS gets its own route without the JWT check (AWS docs: http-api-cors).
+    assert events["V1Preflight"]["Properties"] == {"Path": "/v1/{proxy+}", "Method": "OPTIONS"}
+    assert "Properties" not in events["Public"]  # the $default catch-all: /health, /docs, /openapi.json
+    assert set(events) == {"V1Api", "V1Preflight", "Public"}
+
+
+def test_authorizer_checks_the_user_pool_and_app_client(template: dict[str, Any]) -> None:
+    api = template["Globals"]["HttpApi"]
+    authorizer = api["Auth"]["Authorizers"]["CognitoJwt"]
+    assert authorizer["IdentitySource"] == "$request.header.Authorization"
+    assert authorizer["JwtConfiguration"] == {
+        "issuer": "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}",
+        "audience": ["WebClient"],
+    }
+    assert api["DefaultRouteSettings"] == {"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 10}  # unchanged, every route
+
+
+def test_user_pool_is_lite_google_only_without_self_sign_up(resources: dict[str, Any]) -> None:
+    pool = resources["UserPool"]["Properties"]
+    assert pool["UserPoolTier"] == "LITE"  # 10,000 MAU free
+    assert pool["AdminCreateUserConfig"]["AllowAdminCreateUserOnly"] is True
+    assert pool["LambdaConfig"]["PreTokenGenerationConfig"]["LambdaVersion"] == "V1_0"  # the version Lite supports
+    assert resources["GoogleIdentityProvider"]["Properties"]["ProviderType"] == "Google"
+    assert resources["UserPoolDomain"]["Properties"]["ManagedLoginVersion"] == 1  # classic hosted UI, not an Essentials feature
+
+
+def test_web_client_is_public_code_flow_google_only(resources: dict[str, Any]) -> None:
+    client = resources["WebClient"]["Properties"]
+    assert client["GenerateSecret"] is False  # nothing secret in the browser; PKCE protects the code exchange
+    assert client["AllowedOAuthFlows"] == ["code"]
+    assert client["SupportedIdentityProviders"] == ["Google"]
+    assert client["ExplicitAuthFlows"] == ["ALLOW_REFRESH_TOKEN_AUTH"]  # no password sign-in
+    _condition, with_web_app, localhost_only = client["CallbackURLs"]
+    assert localhost_only == ["http://localhost:5173/"]
+    assert with_web_app == ["http://localhost:5173/", "${WebAppOrigin}/"]
+
+
+def test_google_secret_and_allowlist_are_hidden_and_dev_tokens_are_gone(template: dict[str, Any]) -> None:
+    parameters = template["Parameters"]
+    assert all(parameters[name]["NoEcho"] is True for name in ("GoogleClientId", "GoogleClientSecret", "AllowedEmails"))
+    assert "Default" not in parameters["GoogleClientSecret"]  # never a value in the repo
+    assert "DevTokens" not in parameters
+    assert "DEV_TOKENS" not in resources_text(template)
+
+
+def test_cors_never_allows_every_origin(template: dict[str, Any], resources: dict[str, Any]) -> None:
+    api_origins = template["Globals"]["HttpApi"]["CorsConfiguration"]["AllowOrigins"]
+    bucket_origins = resources["UploadsBucket"]["Properties"]["CorsConfiguration"]["CorsRules"][0]["AllowedOrigins"]
+    assert api_origins == bucket_origins  # one list: ClientOrigins, plus WebAppOrigin when set
+    assert "*" not in str(api_origins)
+    assert template["Parameters"]["ClientOrigins"]["Default"] == "http://localhost:5173"
+    assert template["Parameters"]["WebAppOrigin"]["Default"] == ""  # no hosted client yet
+
+
+def resources_text(template: dict[str, Any]) -> str:
+    return str(template["Resources"])

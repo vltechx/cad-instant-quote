@@ -6,12 +6,12 @@ PY     := $(VENV)/bin/python
 PYTHON ?= python3.12  # Lambda runs 3.12, so develop on the same version
 PORT   ?= 8000
 
--include .env  # optional; deploy reads AWS_DEV_TOKENS, CLIENT_ORIGINS and ALARM_EMAIL from it
+-include .env  # optional locally; deploy reads the Google sign-in settings, CLIENT_ORIGINS and ALARM_EMAIL from it
 CLIENT_ORIGINS ?= http://localhost:5173
 RESERVED_CONCURRENCY ?= 2
 
 .DEFAULT_GOAL := help
-.PHONY: help venv install install-step run test test-unit test-integration test-e2e coverage typecheck tokens build deploy delete clean
+.PHONY: help venv install install-step run test test-unit test-integration test-e2e coverage typecheck auth-prefix build deploy delete clean
 
 help:  ## List the commands
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-17s %s\n", $$1, $$2}'
@@ -49,16 +49,21 @@ coverage:  ## All tests with a coverage report per module (HTML in htmlcov/)
 typecheck:  ## Strict type check with mypy (like tsc --noEmit)
 	$(PY) -m mypy
 
-tokens:  ## Print fresh random dev tokens for AWS_DEV_TOKENS in .env
-	@$(PY) -c "import secrets; t = lambda: secrets.token_urlsafe(24); print(f'AWS_DEV_TOKENS={t()}=acme:alice,{t()}=globex:bob')"
+auth-prefix:  ## Print a random Cognito login domain prefix for AUTH_DOMAIN_PREFIX in .env
+	@$(PY) -c "import secrets; print(f'AUTH_DOMAIN_PREFIX=cad-quote-{secrets.token_hex(4)}')"
 
 build:  ## Build for Lambda (needs Docker running)
 	sam build
 
 deploy: test build  ## Test, build, then deploy to AWS (shows the change set and asks first)
-	@test -n "$(AWS_DEV_TOKENS)" || { echo "Set AWS_DEV_TOKENS in .env first (run: make tokens)."; exit 1; }
+	@test -n "$(GOOGLE_CLIENT_ID)" -a -n "$(GOOGLE_CLIENT_SECRET)" -a -n "$(AUTH_DOMAIN_PREFIX)" || \
+		{ echo "Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and AUTH_DOMAIN_PREFIX in .env first (README: Sign-in)."; exit 1; }
+	@test -n "$(ALLOWED_EMAILS)" || echo "Note: ALLOWED_EMAILS is not set in .env, so anyone Google lets through can sign in."
 	@test -n "$(ALARM_EMAIL)" || echo "Note: ALARM_EMAIL is not set in .env, so the alarms will notify no one."
-	sam deploy --parameter-overrides 'ClientOrigins=$(CLIENT_ORIGINS)' 'DevTokens=$(AWS_DEV_TOKENS)' 'ReservedConcurrency=$(RESERVED_CONCURRENCY)' $(if $(ALARM_EMAIL),'AlarmEmail=$(ALARM_EMAIL)')
+	sam deploy --parameter-overrides 'ClientOrigins=$(CLIENT_ORIGINS)' 'ReservedConcurrency=$(RESERVED_CONCURRENCY)' \
+		'GoogleClientId=$(GOOGLE_CLIENT_ID)' 'GoogleClientSecret=$(GOOGLE_CLIENT_SECRET)' 'AuthDomainPrefix=$(AUTH_DOMAIN_PREFIX)' \
+		$(if $(ALLOWED_EMAILS),'AllowedEmails=$(ALLOWED_EMAILS)') $(if $(WEB_APP_ORIGIN),'WebAppOrigin=$(WEB_APP_ORIGIN)') \
+		$(if $(ALARM_EMAIL),'AlarmEmail=$(ALARM_EMAIL)')
 
 delete:  ## Remove the whole AWS stack
 	sam delete

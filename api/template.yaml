@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >
   cad-instant-quote - instant FAKE quotes and DFM feedback for CAD parts (learning project).
-  HTTP API + Lambda, private S3 uploads, two SQS queues with DLQs, DynamoDB. Started from
+  HTTP API + Lambda, Google sign-in through Cognito, private S3 uploads, two SQS queues with DLQs, DynamoDB. Started from
   part-analyzer-api/template.yaml (arm64, python3.12, 14-day logs, throttling, concurrency caps).
 
 Parameters:
@@ -10,13 +10,28 @@ Parameters:
     Type: CommaDelimitedList
     Default: "http://localhost:5173"
     Description: Browser origins allowed to call the API and to upload to the bucket (CORS), comma-separated. Never "*".
-  DevTokens:
+  WebAppOrigin:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(https://[^/,\\s]+)?$"
+    Description: Origin of the hosted web client (for example a Vercel URL), https and no trailing slash. Empty = localhost only.
+  GoogleClientId:
+    Type: String
+    NoEcho: true
+    Description: OAuth client ID from Google Cloud Console (a Web application client).
+  GoogleClientSecret:
+    Type: String
+    NoEcho: true
+    Description: OAuth client secret from Google Cloud Console. Only Cognito sees it; never the browser.
+  AuthDomainPrefix:
+    Type: String
+    AllowedPattern: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+    Description: Prefix of the Cognito login domain, <prefix>.auth.<region>.amazoncognito.com. Must be unique in the region.
+  AllowedEmails:
     Type: String
     NoEcho: true
     Default: ""
-    Description: >
-      Fake bearer tokens "token=tenant:user,...". Make your own random tokens; with none, every call gets 401.
-      Stand-in for real auth (OAuth/JWT via an authorizer) in a real system.
+    Description: Comma-separated emails allowed to sign in. Empty = anyone Google lets through (in Testing mode, only its test users).
   ReservedConcurrency:
     Type: Number
     Default: 2
@@ -33,6 +48,7 @@ Parameters:
 Conditions:
   ReserveConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
   HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+  HasWebAppOrigin: !Not [!Equals [!Ref WebAppOrigin, ""]]
 
 Globals:
   Function:
@@ -53,9 +69,22 @@ Globals:
         # BUCKET_NAME is set per function, not here: the bucket's event notification points at
         # OnFileUploadedFunction, so that function referencing the bucket would be a circular dependency.
   HttpApi:
-    DefaultRouteSettings:           # the one catch-all route on the $default stage
+    DefaultRouteSettings:           # every route on the $default stage (/v1/* and the public catch-all)
       ThrottlingRateLimit: 5        # steady requests per second, shared by all clients
       ThrottlingBurstLimit: 10      # short spikes; over the limit API Gateway answers 429 without calling Lambda
+    Auth:
+      Authorizers:
+        CognitoJwt:                 # checks signature, issuer, expiry and app client; bad or missing token = 401, no Lambda call
+          IdentitySource: $request.header.Authorization
+          JwtConfiguration:
+            issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}"
+            audience: [!Ref WebClient]   # access tokens carry it as client_id, which the authorizer accepts
+    CorsConfiguration:              # here, not only in FastAPI: preflights carry no token, and 401s from the authorizer need CORS headers too
+      AllowOrigins: !If [HasWebAppOrigin, !Split [",", !Join [",", [!Join [",", !Ref ClientOrigins], !Ref WebAppOrigin]]], !Ref ClientOrigins]
+      AllowMethods: [GET, POST]
+      AllowHeaders: [authorization, content-type, idempotency-key, x-correlation-id]
+      ExposeHeaders: [x-correlation-id]
+      MaxAge: 600
 
 Resources:
   # ---------------------------------------------------------------- storage
@@ -84,7 +113,7 @@ Resources:
       CorsConfiguration:
         CorsRules:
           - AllowedMethods: [POST]                 # browsers only ever POST the pre-signed form
-            AllowedOrigins: !Ref ClientOrigins
+            AllowedOrigins: !If [HasWebAppOrigin, !Split [",", !Join [",", [!Join [",", !Ref ClientOrigins], !Ref WebAppOrigin]]], !Ref ClientOrigins]
             AllowedHeaders: ["*"]
             MaxAge: 3000
 
@@ -160,6 +189,84 @@ Resources:
       KeySchema: [{AttributeName: pk, KeyType: HASH}]       # "{tenant_id}#{Idempotency-Key}"
       TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}   # 24 hours
 
+  # ---------------------------------------------------------------- sign-in: Cognito user pool, Google only (Lite tier: 10,000 MAU free)
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolTier: LITE            # free up to 10,000 social-sign-in MAU; Essentials features are not needed
+      DeletionProtection: INACTIVE  # so `make delete` can remove it
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true   # no self sign-up with a password; Google users are still created on first sign-in
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{Name: admin_only, Priority: 1}]   # Cognito never sends recovery email or SMS
+      MfaConfiguration: "OFF"       # Google handles the user's second factor
+      UsernameConfiguration: {CaseSensitive: false}
+      LambdaConfig:
+        PreTokenGenerationConfig:
+          LambdaArn: !GetAtt PreTokenGenerationFunction.Arn
+          LambdaVersion: V1_0       # the only version on Lite; enough to refuse a sign-in
+
+  GoogleIdentityProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Properties:
+      UserPoolId: !Ref UserPool
+      ProviderName: Google
+      ProviderType: Google
+      ProviderDetails:
+        client_id: !Ref GoogleClientId
+        client_secret: !Ref GoogleClientSecret
+        authorize_scopes: openid email profile
+      AttributeMapping:
+        email: email
+        email_verified: email_verified
+        name: name
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref UserPool
+      Domain: !Ref AuthDomainPrefix   # free prefix domain; a custom domain would need Route 53
+      ManagedLoginVersion: 1          # the classic hosted UI (managed login v2 is an Essentials feature)
+
+  WebClient:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: GoogleIdentityProvider   # "Google" must exist before a client can list it
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: web
+      GenerateSecret: false         # a browser app can't keep a secret; PKCE protects the code exchange instead
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]     # Authorization Code (with PKCE from the client); no implicit flow
+      AllowedOAuthScopes: [openid, email, profile]
+      SupportedIdentityProviders: [Google]
+      CallbackURLs: !If [HasWebAppOrigin, ["http://localhost:5173/", !Sub "${WebAppOrigin}/"], ["http://localhost:5173/"]]
+      LogoutURLs: !If [HasWebAppOrigin, ["http://localhost:5173/", !Sub "${WebAppOrigin}/"], ["http://localhost:5173/"]]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]   # no password or SRP sign-in through the API
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 1
+      TokenValidityUnits: {AccessToken: minutes, IdToken: minutes, RefreshToken: days}
+
+  PreTokenGenerationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: app.workers.pre_token_generation.lambda_handler   # refuses emails not in AllowedEmails
+      MemorySize: 256
+      Timeout: 5                    # Cognito waits at most 5 seconds for a trigger
+      Environment:
+        Variables:
+          ALLOWED_EMAILS: !Ref AllowedEmails
+
+  PreTokenGenerationPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt PreTokenGenerationFunction.Arn
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !GetAtt UserPool.Arn
+
   # ---------------------------------------------------------------- functions (least privilege: each gets only what it uses)
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -169,8 +276,7 @@ Resources:
       Environment:
         Variables:
           BUCKET_NAME: !Ref UploadsBucket
-          ALLOWED_ORIGINS: !Join [",", !Ref ClientOrigins]
-          DEV_TOKENS: !Ref DevTokens
+          ALLOWED_ORIGINS: !Join [",", [!Join [",", !Ref ClientOrigins], !Ref WebAppOrigin]]   # the app drops empty entries
       Policies:
         - Statement:
             - Effect: Allow
@@ -186,8 +292,19 @@ Resources:
               Action: [sqs:SendMessage]
               Resource: !GetAtt QuoteQueue.Arn
       Events:
-        HttpApi:
-          Type: HttpApi             # no Path/Method = one catch-all route; FastAPI does the routing
+        V1Api:
+          Type: HttpApi             # every /v1 call needs a valid Cognito access token
+          Properties:
+            Path: /v1/{proxy+}
+            Method: ANY
+            Auth: {Authorizer: CognitoJwt}
+        V1Preflight:
+          Type: HttpApi             # browsers send CORS preflight (OPTIONS) without a token; without this route
+          Properties:               # ANY above catches it and the JWT check answers 401. The app answers it.
+            Path: /v1/{proxy+}
+            Method: OPTIONS
+        Public:
+          Type: HttpApi             # no Path/Method = the $default catch-all: /health, /docs, /openapi.json, no token
 
   OnFileUploadedFunction:
     Type: AWS::Serverless::Function
@@ -363,6 +480,9 @@ Resources:
   QuoteWorkerLogGroup:
     Type: AWS::Logs::LogGroup
     Properties: {LogGroupName: !Sub "/aws/lambda/${QuoteWorkerFunction}", RetentionInDays: 14}
+  PreTokenGenerationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub "/aws/lambda/${PreTokenGenerationFunction}", RetentionInDays: 14}
 
 Outputs:
   ApiUrl:
@@ -370,6 +490,18 @@ Outputs:
     Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/"
   UploadsBucketName:
     Value: !Ref UploadsBucket
+  CognitoAuthority:
+    Description: Put it in client/.env.local as VITE_COGNITO_AUTHORITY (public; it is the token issuer).
+    Value: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}"
+  CognitoClientId:
+    Description: Put it in client/.env.local as VITE_COGNITO_CLIENT_ID (public; the app client has no secret).
+    Value: !Ref WebClient
+  CognitoDomain:
+    Description: Put it in client/.env.local as VITE_COGNITO_DOMAIN.
+    Value: !Sub "https://${AuthDomainPrefix}.auth.${AWS::Region}.amazoncognito.com"
+  GoogleRedirectUri:
+    Description: Paste into Google Cloud Console as the OAuth client's authorized redirect URI.
+    Value: !Sub "https://${AuthDomainPrefix}.auth.${AWS::Region}.amazoncognito.com/oauth2/idpresponse"
   FileDeadLetterQueueUrl:
     Description: Messages the DFM worker failed 3 times. Should stay empty.
     Value: !Ref FileDeadLetterQueue

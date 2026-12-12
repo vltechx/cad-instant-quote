@@ -99,3 +99,10 @@ button.primary:disabled { opacity: 0.45; cursor: not-allowed; }
 .calls th, .calls td { text-align: left; padding: 3px 4px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .calls th { color: var(--text-muted); font-weight: 500; }
 .panel > p { margin: 0; }
+
+/* Sign-in (cognito mode) */
+.signin { display: flex; flex-direction: column; gap: 10px; }
+.signin .card-title { margin: 0; }
+.signin-error { color: var(--red); margin: 0; }
+.account { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; background: var(--surface-2); border-radius: var(--radius); }
+button.link { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }

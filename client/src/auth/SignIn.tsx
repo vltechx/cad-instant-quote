@@ -1,0 +1,50 @@
+// Sign-in UI for cognito mode: the "Sign in with Google" card, and the signed-in account bar.
+
+import { useEffect } from 'react';
+
+interface SignInCardProps {
+  loading: boolean;
+  /** e.g. Cognito's "PreTokenGeneration failed with error This account is not allowed to use this app." */
+  error?: string;
+  onSignIn: () => void;
+}
+
+export function SignInCard({ loading, error, onSignIn }: SignInCardProps) {
+  // After a refused sign-in, Cognito sends the browser back with ?error=...&state=...; tidy the address bar.
+  useEffect(() => {
+    if (error && window.location.search) window.history.replaceState({}, document.title, window.location.pathname);
+  }, [error]);
+
+  return (
+    <section className="card signin" aria-label="Sign in">
+      <p className="card-title">Sign in to get quotes</p>
+      <p className="muted small">Your files and quotes are private to your account.</p>
+      <button type="button" className="primary" onClick={onSignIn} disabled={loading}>
+        {loading ? 'Signing in…' : 'Sign in with Google'}
+      </button>
+      {error && (
+        <p className="signin-error small" role="alert">
+          Sign-in failed: {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+interface AccountBarProps {
+  email: string;
+  onSignOut: () => void;
+}
+
+export function AccountBar({ email, onSignOut }: AccountBarProps) {
+  return (
+    <div className="account">
+      <span className="small">
+        Signed in as <strong>{email}</strong>
+      </span>
+      <button type="button" className="link small" onClick={onSignOut}>
+        Sign out
+      </button>
+    </div>
+  );
+}
