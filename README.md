@@ -132,10 +132,21 @@ yet, 422 validation or idempotency mismatch. Interactive docs at `/docs` when ru
 - **Two queues, one analysis store.** Geometry runs once per file and pricing once per quote. The
   analysis key is **file SHA-256 + DFM version**: identical uploads skip analysis, a new DFM version
   never reuses stale results, and every quote records the version behind its warnings.
-- **DFM checks (dfm-v2).** Fits the 380 × 284 × 380 mm build volume (any 90° turn; error, no quote),
-  closed solid, one body (no floating parts), faces point outward, at least 1 mm thick (warnings). The
-  analysis lists every check run with its outcome, not just the failures, so the client can show "4/5
-  passed". Adding three checks is why the version went from dfm-v1 to dfm-v2: old results are re-run.
+- **DFM checks (dfm-v3).** Fits the 380 × 284 × 380 mm build volume (any 90° turn; error, no quote),
+  closed solid, one body (no floating parts), faces point outward, walls at least 1 mm thick (warnings).
+  The analysis lists every check run with its outcome, not just the failures, so the client can show
+  "4/5 passed". Each change to the checks bumped the version (v1 → v2 added three checks; v2 → v3 made
+  the thickness check real), so old results are re-run, never reused.
+- **Wall thickness, per triangle.** Each triangle shoots a ray straight into the part; the distance to
+  the far side is the wall thickness there. Only numpy (the Lambda package has no ray-casting library),
+  kept fast by three limits: rays stop at 10 mm (thicker counts as "thick"), a grid buckets the triangles
+  by location so a ray only tests its neighbours, and huge triangles (big flat faces) sit on a short side
+  list. The result is one byte per triangle, stored with the analysis, so "Show in 3D" paints thin spots
+  red without re-measuring. One 1 mm limit for every material, because the analysis runs once per file,
+  before a material is chosen. Measured against the worker's limits (Lambda image, 1024 MB): a
+  1M-triangle STL takes about 25 s and fits in memory; past 250k triangles a fixed sample of rays is used
+  and the map isn't stored (a DynamoDB item holds 400 KB). Faces pointing inward make the result
+  unreliable, and the check says so.
 - **Dead-letter queues.** After 3 failed tries a message moves to a DLQ instead of retrying forever.
   The SQS triggers report partial batch failures, so one bad message doesn't retry the whole batch.
 - **Quotes expire.** Each quote has `valid_until` (7 days), and after that it reads `expired`.
@@ -183,6 +194,8 @@ Try it in the browser:
 | Same part, switched to resin × 30 | $38.50, 4 days, instantly (the log says `priced without touching geometry`) |
 | `api/samples/open_box_10mm.stl` | "not watertight" warning, still quoted |
 | `api/samples/bar_400x20x20mm.stl` | "exceeds build volume" error, no quote |
+| `api/samples/l_bracket_thin_wall.stl`, then **Show in 3D** on "Walls at least 1 mm thick" | the 0.6 mm wall turns red; still quoted |
+| `api/samples/l_bracket_thick_wall.stl` | 2 mm wall, all 5 checks pass |
 | **Debug** → switch to bob @ globex | the same file and quote now return 404 |
 
 Optional: `make install-step` (about 700 MB) adds STEP/STP support locally through build123d / Open CASCADE.
@@ -337,6 +350,7 @@ api/                 Python 3.12, FastAPI, Pydantic v2, boto3, trimesh
   app/               routes, auth, models, store/storage/queue wrappers (local + AWS), workers
   tests/             pytest: unit, integration (incl. moto), end-to-end
   samples/           small STL and STEP parts used by tests and the demo
+  scripts/           make_bracket_samples.py: rebuilds the two L-bracket samples
   template.yaml      AWS SAM: every resource listed above
   docker/            DFM worker image with STEP support (not deployed by default)
 client/              Vite + React 19 + TypeScript + TanStack Query: the CAD plugin simulator

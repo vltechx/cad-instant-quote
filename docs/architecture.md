@@ -64,7 +64,7 @@ flowchart LR
    reads the file ID from the key, marks the record `uploaded` and puts "analyze this file" on the
    **file queue**.
 5. **Analyze once, early.** The **DFM worker** reads the file queue, downloads the file, hashes it,
-   and looks up `(sha256, dfm-v2)` in the **analysis store**. On a miss it measures the geometry and
+   and looks up `(sha256, dfm-v3)` in the **analysis store**. On a miss it measures the geometry and
    runs the DFM checks (build volume, watertight; holes for STEP), saves the result, and marks the
    file `analyzed`. This usually finishes before the user even picks a material.
 6. **Request a quote.** `POST /v1/quotes` with file IDs, material, process, quantity and an
@@ -123,7 +123,7 @@ is public too; **Authorize** then needs a Cognito access token.
 | `.stl` only (plus `.step`/`.stp` with STEP support), else 400 | `files.py` | Reject early and cheaply, before any upload. |
 | Idempotency: `(tenant, key)` → `(body hash, quote_id)`, 24 h | `quotes.py`, `store.py` | Plugins retry on timeouts. Same key + same body replays the first quote; same key + different body is a client bug (422). DynamoDB conditional put: two requests at once can't both win. |
 | Two queues, one store | workers | Geometry is slow and per file; pricing is fast and per quote. They only meet in the analysis store, so re-quoting with another material or quantity never re-runs geometry. |
-| Analysis key = SHA-256 + DFM version | `dfm_worker.py` | Identical uploads (very common: the same part re-exported) skip analysis. Bumping `dfm-v1` → `dfm-v2` never reuses stale results, and each quote records which version produced its warnings. |
+| Analysis key = SHA-256 + DFM version | `dfm_worker.py` | Identical uploads (very common: the same part re-exported) skip analysis. Bumping the version (`dfm-v2` → `dfm-v3`) never reuses stale results, and each quote records which version produced its warnings. |
 | Look up by key or ID, never scan | `store.py`, `on_file_uploaded.py` | Scans get slower and costlier as data grows; key lookups don't. |
 | Quotes expire (`valid_until`, 7 days) | `quote_worker.py` | Material prices change. After that `GET` reports `expired`. Records are deleted after 30 days (TTL). |
 | Correlation ID everywhere | `logs.py`, queue messages | One ID follows a request through the API, the queue and both workers: paste it into CloudWatch Logs Insights to see the whole story. |
