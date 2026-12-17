@@ -52,6 +52,11 @@ class DfmCheck(BaseModel):
     code: WarningCode = Field(description="The warning code this check raises when it fails.")
     title: str = Field(description="What the check looks for, phrased as the good outcome.", examples=["Closed solid"])
     status: CheckStatus = Field(description='"passed", or the severity of the warning it raised.')
+    note: str | None = Field(
+        default=None,
+        description="A caveat on a passed check.",
+        examples=["Passed on a sample of 250,000 of 480,000 triangles."],
+    )
 
 
 class WallThickness(BaseModel):
@@ -65,6 +70,7 @@ class WallThickness(BaseModel):
     skipped_triangles: int = Field(ge=0, description="Zero-area triangles: no normal, so not measured.", examples=[0])
     reliable: bool = Field(description="False when some faces point inward: their rays go the wrong way.")
     sampled: bool = Field(default=False, description="True when only a sample of a huge mesh's triangles was measured.")
+    measured_triangles: int = Field(default=0, ge=0, description="Triangles a ray was cast from.", examples=[1200])
     values: str | None = Field(
         default=None,
         description=(

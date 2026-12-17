@@ -41,13 +41,14 @@ class Measurement:
     reliable: bool  # False when some faces point inward: their rays go the wrong way
     sampled: bool  # True when only a sample of the triangles was measured (huge meshes)
     skipped: int  # zero-area triangles
+    measured: int  # triangles a ray was cast from
 
 
-def measure(mesh: trimesh.Trimesh, max_rays: int = MAX_RAYS) -> Measurement:
+def measure(mesh: trimesh.Trimesh, max_rays: int | None = None) -> Measurement:
     """Measure the wall thickness at every triangle (or a fixed sample of them, for huge meshes).
 
     Memory matters: a 1M-triangle file has to fit in the DFM worker's 1024 MB next to the mesh itself. So
-    corners are float32 (a 50 MB STL holds float32 anyway; the hit maths runs in float64 batches), and
+    corners are float32 (an STL holds float32 anyway; the hit maths runs in float64 batches), and
     `mesh.triangles` is not used: trimesh would cache a float64 copy of every corner on the mesh.
     """
     triangles = np.asarray(mesh.vertices, dtype=np.float32)[np.asarray(mesh.faces)]
@@ -69,12 +70,14 @@ def measure(mesh: trimesh.Trimesh, max_rays: int = MAX_RAYS) -> Measurement:
 
     thickness = np.full(count, np.nan)
     rays = np.flatnonzero(usable)
-    sampled = len(rays) > max_rays
+    limit = MAX_RAYS if max_rays is None else max_rays  # read when called, so tests can lower it
+    sampled = len(rays) > limit
     if sampled:
-        rays = np.sort(np.random.default_rng(0).choice(rays, size=max_rays, replace=False))
+        rays = np.sort(np.random.default_rng(0).choice(rays, size=limit, replace=False))
     thickness[rays] = cast(triangles, usable, triangles[rays].mean(axis=1), normals[rays], rays)
     reliable = bool(mesh.is_winding_consistent)
-    return Measurement(thickness=thickness, reliable=reliable, sampled=sampled, skipped=int((~usable).sum()))
+    skipped = int((~usable).sum())
+    return Measurement(thickness=thickness, reliable=reliable, sampled=sampled, skipped=skipped, measured=len(rays))
 
 
 def _signed_volume(triangles: np.ndarray) -> float:

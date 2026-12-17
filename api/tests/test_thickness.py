@@ -182,8 +182,29 @@ def test_huge_meshes_measure_a_sample() -> None:
     measured = thickness.measure(mesh, max_rays=5)
 
     assert measured.sampled is True
-    assert np.count_nonzero(~np.isnan(measured.thickness)) == 5
+    assert np.count_nonzero(~np.isnan(measured.thickness)) == measured.measured == 5
     assert measured.skipped == 0
+
+
+def test_a_sampled_warning_says_how_much_was_measured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(thickness, "MAX_RAYS", 5)  # a 12-triangle plate now counts as "huge"
+    analysis, summary, _ = walls(stl(box(10, 10, 0.5)))
+
+    assert summary.sampled is True and summary.measured_triangles == 5
+    warning = next(w for w in analysis.warnings if w.code == "THIN_WALLS")
+    assert warning.message.endswith("They may break or not form. Measured on a sample of 5 of 12 triangles.")
+
+
+def test_a_sampled_pass_carries_a_note(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sample can miss a thin spot, so a pass on a sample says so; a full measurement has no note."""
+    monkeypatch.setattr(thickness, "MAX_RAYS", 5)
+    analysis, _, _ = walls(stl(box(4, 4, 4)))
+
+    check = next(c for c in analysis.checks if c.code == "THIN_WALLS")
+    assert (check.status, check.note) == ("passed", "Passed on a sample of 5 of 12 triangles.")
+    assert all(c.note is None for c in analysis.checks if c.code != "THIN_WALLS")
+    monkeypatch.undo()
+    assert next(c for c in analyze_stl(stl(box(4, 4, 4))).checks if c.code == "THIN_WALLS").note is None
 
 
 def test_the_largest_stored_map_fits_in_one_dynamodb_item() -> None:

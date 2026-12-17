@@ -152,6 +152,7 @@ def wall_thickness(mesh: trimesh.Trimesh) -> WallThickness:
         skipped_triangles=measured.skipped,
         reliable=measured.reliable,
         sampled=measured.sampled,
+        measured_triangles=measured.measured,
         values=thickness.encode(values) if len(values) <= thickness.MAP_MAX_TRIANGLES else None,
     )
 
@@ -171,7 +172,7 @@ def check_wall_thickness(part: Part) -> DfmWarning | None:
     walls = part.wall_thickness
     limit = f"{walls.threshold_mm:g} mm"
     thinnest = f" (thinnest {walls.min_mm:g} mm)" if walls.thin_triangles and walls.min_mm is not None else ""
-    sample = " Measured on a sample of the triangles: the mesh is very large." if walls.sampled else ""
+    sample = f" Measured on {_sample_of(part)}." if walls.sampled else ""
     if not walls.reliable:
         found = f" It found walls under {limit}{thinnest}." if walls.thin_triangles else ""
         message = (
@@ -183,6 +184,15 @@ def check_wall_thickness(part: Part) -> DfmWarning | None:
     else:
         return None
     return DfmWarning(code="THIN_WALLS", severity="warning", message=message + sample)
+
+
+def _sample_of(part: Part) -> str:
+    return f"a sample of {part.wall_thickness.measured_triangles:,} of {len(part.mesh.faces):,} triangles"
+
+
+def note_wall_thickness(part: Part) -> str | None:
+    """A pass on a sample is a weaker claim: a thin spot could be in a triangle that wasn't measured."""
+    return f"Passed on {_sample_of(part)}." if part.wall_thickness.sampled else None
 
 
 MeshCheck = Callable[[trimesh.Trimesh], DfmWarning | None]
@@ -200,6 +210,7 @@ class CheckSpec:
     code: WarningCode
     title: str
     run: Callable[[Part], DfmWarning | None]
+    note: Callable[[Part], str | None] | None = None  # a caveat shown when the check passes
 
 
 # Every check of the current DFM version, in display order. Changing this list means a new DFM_VERSION.
@@ -208,7 +219,7 @@ WATERTIGHT = CheckSpec("NOT_WATERTIGHT", "Closed solid (watertight)", _on_mesh(c
 SINGLE_BODY = CheckSpec("FLOATING_PARTS", "One body, no floating parts", _on_mesh(check_single_body))
 NORMALS = CheckSpec("INCONSISTENT_NORMALS", "Faces point outward", _on_mesh(check_normals))
 WALL_THICKNESS = CheckSpec(
-    "THIN_WALLS", f"Walls at least {thickness.MIN_WALL_MM:g} mm thick", check_wall_thickness
+    "THIN_WALLS", f"Walls at least {thickness.MIN_WALL_MM:g} mm thick", check_wall_thickness, note_wall_thickness
 )
 DFM_CHECKS: tuple[CheckSpec, ...] = (BUILD_VOLUME, WATERTIGHT, SINGLE_BODY, NORMALS, WALL_THICKNESS)
 
@@ -222,7 +233,11 @@ def run_checks(
     warnings: list[DfmWarning] = []
     for spec in specs:
         warning = spec.run(part)
-        checks.append(DfmCheck(code=spec.code, title=spec.title, status=warning.severity if warning else "passed"))
+        if warning:
+            checks.append(DfmCheck(code=spec.code, title=spec.title, status=warning.severity))
+        else:
+            note = spec.note(part) if spec.note else None
+            checks.append(DfmCheck(code=spec.code, title=spec.title, status="passed", note=note))
         if warning:
             warnings.append(warning)
     return checks, warnings

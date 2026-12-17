@@ -78,6 +78,7 @@ function CheckRow({ check, message, hint, shown, onShow }: CheckRowProps) {
         <StatusIcon status={check.status} />
         <span className="check-title">{check.title}</span>
       </div>
+      {!failed && check.note && <p className="check-note muted small">{check.note}</p>}
       {failed && (
         <div className="check-detail">
           {message && <p>{message}</p>}

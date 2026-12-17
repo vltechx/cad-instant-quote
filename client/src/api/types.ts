@@ -36,6 +36,8 @@ export interface DfmCheck {
   code: WarningCode;
   title: string;
   status: CheckStatus;
+  /** A caveat on a passed check, e.g. "Passed on a sample of 250,000 of 480,000 triangles." */
+  note?: string | null;
 }
 
 /** Wall thickness per triangle, from a ray cast inward from each one (dfm-v3). */
@@ -50,6 +52,8 @@ export interface WallThickness {
   reliable: boolean;
   /** Only a sample of a huge mesh's triangles was measured. */
   sampled: boolean;
+  /** Triangles a ray was cast from. */
+  measured_triangles: number;
   /** Base64, one byte per triangle in file order: value × step_mm; 254 thick, 255 not measured. Null if not kept. */
   values: string | null;
 }
