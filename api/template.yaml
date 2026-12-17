@@ -61,6 +61,11 @@ Parameters:
     NoEcho: true                    # keeps the address out of the console and describe-stacks output
     Default: ""
     Description: Email for alarm notifications (confirm the subscription email AWS sends). Empty = alarms with no one notified.
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    Description: Monthly AWS cost budget in USD; emails AlarmEmail at 80% actual and 100% forecast. Created only with AlarmEmail.
 
 Conditions:
   ReserveConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
@@ -423,6 +428,24 @@ Resources:
       TopicArn: !Ref AlertsTopic
       Protocol: email
       Endpoint: !Ref AlarmEmail
+
+  # Whole-account monthly cost budget (the first two budgets in an account are free). Credits are left out:
+  # on the Free plan they pay the bill, so a budget that counts them never sees any spend.
+  MonthlyCostBudget:
+    Type: AWS::Budgets::Budget
+    Condition: HasAlarmEmail
+    Properties:
+      Budget:
+        BudgetName: !Sub "${AWS::StackName}-monthly-cost"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref MonthlyBudgetUsd, Unit: USD}
+        CostTypes: {IncludeCredit: false, IncludeRefund: false}
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80, ThresholdType: PERCENTAGE}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlarmEmail}]
+        - Notification: {NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlarmEmail}]
 
   ApiRequestsHighAlarm:
     Type: AWS::CloudWatch::Alarm

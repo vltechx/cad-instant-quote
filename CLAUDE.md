@@ -163,7 +163,8 @@ cad-instant-quote/
 - Abuse/cost limits (deployed 2026-12-11; alarm email confirmed): reserved concurrency on the upload trigger too,
   413 for bodies over 64 KB (before auth), 422 for IDs over 64 chars, files-table TTL 30 days, five
   CloudWatch alarms + SNS (email from `ALARM_EMAIL` in gitignored `api/.env`, NoEcho parameter).
-  AWS Budgets alarm is not set up yet; on the Free plan it must exclude credits.
+  AWS Budgets: `MonthlyCostBudget` in template.yaml ($5/month, credits excluded, emails ALARM_EMAIL at 80% actual
+  and 100% forecast). The account also has an older "My Zero-Spend Budget" that includes credits (never fires).
 - Per-tenant daily limits (app/limits.py): 20 files and 50 quotes per UTC day in aws mode (template
   parameters; 0 = off, the local default), atomic count in a DynamoDB UsageTable with 2-day TTL, 429 +
   Retry-After. Idempotent replays and rejected requests don't count. The owner is exempt via
@@ -176,7 +177,8 @@ cad-instant-quote/
   app answers it for allowed origins only. Google OAuth client lives in an existing Google Cloud project.
 - Client hosted on Vercel (2026-12-11, Hobby plan, deployed with the Vercel CLI from `client/`, not
   connected to GitHub yet, so a push doesn't redeploy). `WEB_APP_ORIGIN` in api/.env holds its origins (comma-separated: Vercel URL + custom domain).
-  Never put that address or the API URL in committed files. Cognito remembers the last Google account:
+  The public site address (https://cadquote.vipin.lambat.org) is in the README as the live demo (owner's
+  choice, 2026-12-17); still never commit the Vercel URL, the API URL or any other value from the .env files. Cognito remembers the last Google account:
   the sign-in card's "Try another account" ends the Cognito session after an allowlist refusal. aws mode: caller = Cognito `sub` (one tenant per user, access tokens only); DEV_TOKENS
   ignored. Allowlist via a V1_0 pre-token-generation Lambda (`ALLOWED_EMAILS`). Client: `VITE_AUTH_MODE`
   dev|cognito, oidc-client-ts + react-oidc-context, tokens in sessionStorage

@@ -125,6 +125,18 @@ def test_alarm_email_is_optional_and_hidden(template: dict[str, Any], resources:
     assert subscription["Properties"]["Endpoint"] == "AlarmEmail"
 
 
+def test_monthly_budget_leaves_credits_out_and_emails_the_alarm_address(resources: dict[str, Any]) -> None:
+    budget = resources["MonthlyCostBudget"]
+    assert budget["Condition"] == "HasAlarmEmail"
+    props = budget["Properties"]
+    assert (props["Budget"]["BudgetType"], props["Budget"]["TimeUnit"]) == ("COST", "MONTHLY")
+    assert props["Budget"]["CostTypes"]["IncludeCredit"] is False  # Free-plan credits would hide all spend
+    kinds = {(n["Notification"]["NotificationType"], n["Notification"]["Threshold"]) for n in props["NotificationsWithSubscribers"]}
+    assert kinds == {("ACTUAL", 80), ("FORECASTED", 100)}
+    for n in props["NotificationsWithSubscribers"]:
+        assert n["Subscribers"] == [{"SubscriptionType": "EMAIL", "Address": "AlarmEmail"}]
+
+
 # ---- Google sign-in (Cognito) ----
 
 

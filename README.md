@@ -3,6 +3,10 @@
 > **Personal learning project.** Every quote is **FAKE**: the rates are invented and no price is a real
 > offer. It isn't used in production and isn't affiliated with any company.
 
+**Live demo: [cadquote.vipin.lambat.org](https://cadquote.vipin.lambat.org).** The 3D viewer and the sample parts
+work right away; sign in with Google to run the DFM checks and get a (fake) quote. Each account gets 20 files
+and 50 quotes a day.
+
 ![The CAD plugin simulator: an open box in the 3D viewport with its open edges in red, and the DFM checks panel showing 4/5 passed](docs/images/hero.png)
 
 An engineer clicks **Get quote** inside a CAD tool (SolidWorks, NX, Fusion, Onshape or similar) and,
@@ -209,12 +213,15 @@ see [client/.env.example](client/.env.example).
 - two SQS queues, each with a dead-letter queue;
 - four on-demand DynamoDB tables (TTL deletes files and quotes after 30 days, idempotency keys after 24 hours);
 - five CloudWatch alarms and one SNS topic: more than 3,000 requests in an hour, a burst of 4xx
-  (throttled or bad tokens), any run of 5xx, and a message in either DLQ. Five of the ten free alarms.
+  (throttled or bad tokens), any run of 5xx, and a message in either DLQ. Five of the ten free alarms;
+- a $5 monthly AWS Budgets cost budget (`MonthlyBudgetUsd`) that emails the alarm address at 80% of actual
+  spend and when the forecast passes 100%. It leaves credits out: on the Free plan credits pay the bill,
+  so a budget that counted them would never see any spend. Created only when `ALARM_EMAIL` is set.
 
 **Expected cost: under $1/month while idle**, and a few dollars at most with regular testing. The only
 steady cost is the SQS triggers polling while idle, roughly 0.6–1M requests a month per queue against
-1M free; Lambda, API Gateway and DynamoDB are pay per request. **Tip:** before deploying, create a $5
-monthly budget alarm (Billing → Budgets) with email alerts at 80% and 100%. If your account's Lambda
+1M free; Lambda, API Gateway and DynamoDB are pay per request. The budget above is account-wide (the first
+two budgets in an account are free). If your account's Lambda
 concurrency limit is only 10, use `make deploy RESERVED_CONCURRENCY=0` (AWS keeps 100 unreserved,
 so the two reservations need a limit of at least 104).
 
