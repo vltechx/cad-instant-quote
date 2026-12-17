@@ -190,7 +190,7 @@ cad-instant-quote/
 - DFM is dfm-v2 (2026-12-17): five checks in one catalogue (`DFM_CHECKS` in analysis.py), and
   `Analysis.checks` lists each with passed/warning/error. Deployed 2026-12-17 (API via `make deploy`,
   client via Vercel CLI); files analyzed before that keep dfm-v1 results (client falls back to the warnings list).
-- dfm-v3 (2026-12-17, committed, NOT deployed): THIN_WALLS replaces TOO_THIN. app/thickness.py casts a ray
+- dfm-v3 (deployed 2026-12-17: API via `make deploy`, client via Vercel CLI; files analyzed earlier keep dfm-v2): THIN_WALLS replaces TOO_THIN. app/thickness.py casts a ray
   inward per triangle (numpy grid; rays capped at 10 mm; >250k triangles: 250k-ray sample, no stored map);
   `Analysis.wall_thickness.values` = base64, one byte per triangle in STL order (load_mesh uses
   process=False + merge_vertices so the order holds). Viewer paints thin triangles red. Samples:
