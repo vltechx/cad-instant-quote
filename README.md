@@ -23,8 +23,10 @@ AWS serverless (API Gateway, Lambda, S3, SQS, DynamoDB) and also fully locally w
 ## Tech stack
 
 - **Languages:** Python 3.12, TypeScript (strict)
-- **Frameworks and libraries:** FastAPI + Pydantic v2 (on Lambda via Mangum), boto3, trimesh + numpy for STL geometry, React 19 + Vite + TanStack Query, oidc-client-ts for sign-in, three.js for the 3D part preview; optional build123d (Open CASCADE) for STEP
+- **Backend:** FastAPI + Pydantic v2 (Uvicorn locally, Lambda via Mangum on AWS), boto3, trimesh + numpy for STL geometry and DFM checks; optional build123d (Open CASCADE) for STEP
+- **Frontend:** React 19 + Vite + TanStack Query; oidc-client-ts + react-oidc-context for Google sign-in (Authorization Code + PKCE); three.js and its add-ons (OrbitControls, STLLoader, fat lines, BufferGeometryUtils) for the 3D viewer: views, display modes, section plane, dimensions and DFM highlights
 - **AWS services:** API Gateway (HTTP API with a JWT authorizer), Cognito (Google sign-in), Lambda (arm64), S3, SQS with dead-letter queues, DynamoDB, CloudWatch Logs and alarms, SNS, IAM; deployed with AWS SAM
+- **Hosting:** the client is a static build on Vercel; the API and workers run in AWS
 - **Testing tools:** pytest, pytest-cov, moto (fake AWS), mypy (strict), Playwright, `tsc`
 
 ## Architecture
