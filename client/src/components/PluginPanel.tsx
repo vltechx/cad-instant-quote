@@ -6,12 +6,13 @@
 // Angular analogy: this is a smart component; the hooks from api/ are its injected services, and
 // TanStack Query's useQuery is roughly an observable of the server state with caching and polling built in.
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useFileStatus, useUploadFile, type UploadStage } from '../api/files';
 import { ApiError } from '../api/http';
 import { useCreateQuote, useQuote } from '../api/quotes';
 import { MATERIALS, MAX_QUANTITY, MIN_QUANTITY, type Material } from '../api/types';
 import { DebugDrawer } from './DebugDrawer';
+import { SampleButtons } from './SampleButtons';
 import { DfmChecklist, ErrorMessage, MeasurementsPanel, QuoteResult } from './ResultPanels';
 import { StatusSteps, type Progress } from './StatusSteps';
 
@@ -37,6 +38,8 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
   const [quoteId, setQuoteId] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
 
+  const fileInput = useRef<HTMLInputElement>(null);
+
   const upload = useUploadFile();
   const file = useFileStatus(fileId, token);
   const createQuote = useCreateQuote();
@@ -59,6 +62,12 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
       { file: picked, onStage: (s, percent) => setStage({ stage: s, percent }) },
       { onSuccess: (id) => setFileId(id) },
     );
+  }
+
+  /** A sample goes through the same upload → DFM → quote flow as a picked file. */
+  function pickSample(sample: File) {
+    if (fileInput.current) fileInput.current.value = ''; // the picker no longer names the part in use
+    pickFile(sample);
   }
 
   function getQuote() {
@@ -89,8 +98,12 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
 
       <label className="field">
         Part file (.stl, or .step/.stp with STEP support)
-        <input type="file" accept=".stl,.step,.stp" onChange={(e) => pickFile(e.target.files?.[0] ?? null)} />
+        <input ref={fileInput} type="file" accept=".stl,.step,.stp" onChange={(e) => pickFile(e.target.files?.[0] ?? null)} />
       </label>
+      <div className="samples">
+        <span className="muted small">Or try a sample part:</span>
+        <SampleButtons onFile={pickSample} />
+      </div>
 
       {progress && <StatusSteps progress={progress} />}
       {upload.error && <ErrorMessage title="Could not upload the file." messages={messagesOf(upload.error)} />}

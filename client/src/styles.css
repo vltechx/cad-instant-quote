@@ -110,6 +110,7 @@ button.primary:disabled { opacity: 0.45; cursor: not-allowed; }
 /* 3D preview before sign-in (PreviewCard) */
 .preview { display: flex; flex-direction: column; gap: 10px; }
 .preview .card-title, .preview p { margin: 0; }
+.samples { display: flex; flex-direction: column; gap: 6px; }
 .sample-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .sample-buttons button { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 5px 9px; cursor: pointer; }
 .sample-buttons button:hover { border-color: var(--accent); }

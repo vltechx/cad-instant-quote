@@ -180,9 +180,10 @@ cad-instant-quote/
   the sign-in card's "Try another account" ends the Cognito session after an allowlist refusal. aws mode: caller = Cognito `sub` (one tenant per user, access tokens only); DEV_TOKENS
   ignored. Allowlist via a V1_0 pre-token-generation Lambda (`ALLOWED_EMAILS`). Client: `VITE_AUTH_MODE`
   dev|cognito, oidc-client-ts + react-oidc-context, tokens in memory. Google values only in api/.env.
-- Signed-out 3D preview (cognito mode): `PreviewCard` opens the sample STLs (`client/public/samples/`,
-  copies of `api/samples/`) or the visitor's own STL in the viewer. Browser only, no API calls; DFM and
-  quotes still need sign-in. Covered by an e2e test in `signin.spec.ts`.
+- Sample parts in the client (`SampleButtons`, files in `client/public/samples/`, copies of `api/samples/`).
+  Signed out (cognito mode), `PreviewCard` shows a sample or the visitor's own STL in 3D only: no API
+  calls. In the plugin panel (signed in, or dev mode) a sample is uploaded like a picked file: DFM + quote.
+  E2E tests in `signin.spec.ts` and `quote.spec.ts`.
 - Extras beyond the brief: `mypy --strict` in `make test`; WebSocket auth by first message + Origin
   check; HMAC partner webhooks; `expired` quote status; multi-file quotes (one line per file).
 

@@ -26,3 +26,21 @@ test('pick an STL file and get a quote', async ({ page }) => {
   await expect(page.getByText('5 days')).toBeVisible();
   await expect(page.getByText(/fake/i).first()).toBeVisible();
 });
+
+test('a sample part button runs the same upload → DFM → quote flow', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open box 10 mm' }).click();
+
+  await expect(page.getByRole('img', { name: '3D preview of open_box_10mm.stl' })).toHaveAttribute('data-state', 'ready');
+  // Analyzed on the server: an open box is not watertight, so it gets a DFM warning but can still be quoted.
+  await expect(page.getByText(/watertight/i).first()).toBeVisible({ timeout: 20_000 });
+  const getQuote = page.getByRole('button', { name: 'Get quote' });
+  await expect(getQuote).toBeEnabled();
+  await getQuote.click();
+  await expect(page.locator('.total')).toHaveText(/^\$\d+\.\d{2}$/, { timeout: 20_000 });
+
+  // The long bar is too big for the printer: a DFM error, so no quote.
+  await page.getByRole('button', { name: 'Bar 400 × 20 × 20 mm' }).click();
+  await expect(page.getByText("The part has DFM errors, so it can't be quoted.")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Get quote' })).toBeDisabled();
+});
