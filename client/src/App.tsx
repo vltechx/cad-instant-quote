@@ -16,7 +16,7 @@ const PartViewer = lazy(() => import('./components/PartViewer'));
 const isStl = (file: File) => file.name.toLowerCase().endsWith('.stl');
 
 function Viewport({ file }: { file: File | null }) {
-  if (!file) return <div className="viewport-label">Open a part from the Instant Quote panel →</div>;
+  if (!file) return <div className="viewport-label">Open a part for DFM checks and an instant quote from the Instant Quote panel →</div>;
   return (
     <>
       <div className="viewport-label">{file.name}</div>
