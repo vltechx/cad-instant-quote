@@ -196,7 +196,9 @@ cad-instant-quote/
   process=False + merge_vertices so the order holds). Viewer paints thin triangles red. Samples:
   l_bracket_thin/thick_wall.stl (api/scripts/make_bracket_samples.py). Benchmarked in the Lambda arm64
   image at 1024 MB / 0.58 vCPU: 1M triangles ≈ 23-29 s, ~870 MB peak; the STL load alone peaks ~810 MB
-  (pre-existing, trimesh). Deploy order: API first, then client.
+  (pre-existing, trimesh). A pass on a sample carries `DfmCheck.note` ("Passed on a sample of N of M
+  triangles."). Upload limit lowered 50 → 25 MB (API `MAX_UPLOAD_BYTES`, client `MAX_UPLOAD_MB`, checked
+  in the browser before registering). Deploy order: API first, then client.
 - Viewer (client/src/viewer/): `PartScene` (three.js, no React) with views, display modes, section
   plane, DFM highlights; `ViewerControls` (toolbars, section popover, dimensions bar); `geometry.ts`
   (volume, open edges, winding, bodies). "Show in 3D" state lives in App.tsx (`highlight`).

@@ -164,3 +164,13 @@ export const MATERIALS: { value: Material; label: string; process: Process }[] =
 ];
 export const MIN_QUANTITY = 1;
 export const MAX_QUANTITY = 1000;
+
+/** Largest upload, as in the API (MAX_UPLOAD_BYTES in app/config.py). Checked here first, so a big file isn't sent. */
+export const MAX_UPLOAD_MB = 25;
+
+/** Null if the file may be uploaded, else the same message the API gives (the size rounded up to 0.1 MB). */
+export function tooLargeMessage(sizeBytes: number): string | null {
+  if (sizeBytes <= MAX_UPLOAD_MB * 1024 * 1024) return null;
+  const megabytes = Math.ceil((sizeBytes / (1024 * 1024)) * 10) / 10;
+  return `File is too large: ${megabytes.toFixed(1)} MB. The limit is ${MAX_UPLOAD_MB} MB.`;
+}

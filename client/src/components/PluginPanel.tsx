@@ -10,7 +10,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useFileStatus, useUploadFile, type UploadStage } from '../api/files';
 import { ApiError } from '../api/http';
 import { useCreateQuote, useQuote } from '../api/quotes';
-import { MATERIALS, MAX_QUANTITY, MIN_QUANTITY, type Material } from '../api/types';
+import { MATERIALS, MAX_QUANTITY, MIN_QUANTITY, tooLargeMessage, type Material } from '../api/types';
 import type { Highlight } from '../viewer/highlights';
 import { DebugDrawer } from './DebugDrawer';
 import { SampleButtons } from './SampleButtons';
@@ -56,6 +56,7 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
   const [quantity, setQuantity] = useState('1');
   const [quoteId, setQuoteId] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+  const [tooLarge, setTooLarge] = useState<string | null>(null);
 
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -76,8 +77,10 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
     upload.reset();
     createQuote.reset();
     onHighlight(null);
-    onFileChosen(picked);
-    if (!picked) return;
+    onFileChosen(picked); // the 3D preview opens even a big file: it stays in the browser
+    const sizeProblem = picked && tooLargeMessage(picked.size);
+    setTooLarge(sizeProblem || null);
+    if (!picked || sizeProblem) return;
     upload.mutate(
       { file: picked, onStage: (s, percent) => setStage({ stage: s, percent }) },
       { onSuccess: (id) => setFileId(id) },
@@ -123,6 +126,7 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
       </div>
 
       {progress && <StatusSteps progress={progress} />}
+      {tooLarge && <ErrorMessage title="File too large to upload." messages={[tooLarge]} />}
       {upload.error && <ErrorMessage title="Could not upload the file." messages={messagesOf(upload.error)} />}
       {file.error && <ErrorMessage title="Could not read the file status." messages={messagesOf(file.error)} />}
       {file.data?.status === 'failed' && <ErrorMessage title="The file could not be analyzed." messages={[file.data.error ?? '']} />}

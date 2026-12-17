@@ -12,7 +12,7 @@ from typing import Literal
 AppMode = Literal["local", "aws"]
 
 DFM_VERSION = "dfm-v3"  # bump when the DFM checks change, so old analyses are not reused
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB: a binary STL of ~520k triangles. Mirrored in client/src/api/types.ts
 UPLOAD_URL_TTL_SECONDS = 15 * 60  # pre-signed upload link lifetime
 QUOTE_VALID_DAYS = 7  # a ready quote's price is honoured for this long
 QUOTE_RETENTION_DAYS = 30  # DynamoDB TTL deletes quote records after this

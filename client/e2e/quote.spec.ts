@@ -86,6 +86,27 @@ test('wall thickness: the thin wall is painted red, the thick bracket passes', a
   await expect(page.getByRole('img', { name: '3D preview of l_bracket_thick_wall.stl' })).toHaveAttribute('data-thin-triangles', '0');
 });
 
+test('a file over 25 MB is refused in the browser, before anything is sent', async ({ page }) => {
+  const registrations: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/v1/files')) registrations.push(r.url());
+  });
+  await page.goto('/');
+
+  const size = 26 * 1024 * 1024;
+  await page.getByLabel(/Part file/).setInputFiles({ name: 'huge.stl', mimeType: 'model/stl', buffer: Buffer.alloc(size) });
+
+  const error = page.getByRole('alert').filter({ hasText: 'File too large to upload.' });
+  await expect(error).toContainText('File is too large: 26.0 MB. The limit is 25 MB.');
+  await expect(page.getByRole('button', { name: 'Get quote' })).toHaveCount(0);
+  expect(registrations).toEqual([]);
+
+  // A normal file afterwards clears the message and uploads as usual.
+  await page.getByRole('button', { name: 'Cube 10 mm' }).click();
+  await expect(page.getByLabel('DFM checks')).toContainText('5/5 passed', { timeout: 20_000 });
+  await expect(error).toHaveCount(0);
+});
+
 test('viewer tools: standard views, display modes and a section plane', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Cube 10 mm' }).click();

@@ -3,6 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import MAX_UPLOAD_BYTES
 from app.storage import safe_file_name, storage_key
 from app.services import Services
 from conftest import ALICE, BOB, CAROL, Api, auth, read_sample
@@ -42,12 +43,24 @@ def test_unsupported_type_is_400(api: Api, name: str) -> None:
     assert "Unsupported file type" in response.json()["detail"]
 
 
-def test_too_large_is_400(client: TestClient) -> None:
-    body = {"name": "huge.stl", "size_bytes": 50 * 1024 * 1024 + 1, "content_type": "model/stl"}
+@pytest.mark.parametrize(
+    ("size_bytes", "shown"),
+    [(MAX_UPLOAD_BYTES + 1, "25.1"), (31 * 1024 * 1024 + 200_000, "31.2")],
+    ids=["one-byte-over", "31-mb"],
+)
+def test_too_large_is_400(client: TestClient, size_bytes: int, shown: str) -> None:
+    body = {"name": "huge.stl", "size_bytes": size_bytes, "content_type": "model/stl"}
 
     response = client.post("/v1/files", json=body, headers=auth(ALICE))
 
     assert response.status_code == 400
+    assert response.json()["detail"] == f"File is too large: {shown} MB. The limit is 25 MB."
+
+
+def test_exactly_the_limit_is_allowed(client: TestClient) -> None:
+    body = {"name": "big.stl", "size_bytes": MAX_UPLOAD_BYTES, "content_type": "model/stl"}
+
+    assert client.post("/v1/files", json=body, headers=auth(ALICE)).status_code == 201
 
 
 @pytest.mark.parametrize(

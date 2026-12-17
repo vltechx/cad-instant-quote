@@ -1,6 +1,7 @@
 """/v1/files: register a file (get an upload link) and read its status and analysis."""
 
 import logging
+import math
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path
@@ -40,12 +41,18 @@ def get_owned_file(store: Store, file_id: str, caller: Caller) -> FileRecord:
     return record
 
 
+def too_large_message(size_bytes: int) -> str:
+    """The size is rounded up, so a file just over the limit never reads as "25.0 MB"."""
+    megabytes = math.ceil(size_bytes / (1024 * 1024) * 10) / 10
+    return f"File is too large: {megabytes:.1f} MB. The limit is {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
+
+
 def _check_upload_request(body: CreateFileRequest, step_enabled: bool) -> None:
     allowed = allowed_extensions(step_enabled)
     if not body.name.lower().endswith(allowed):
         raise HTTPException(status_code=400, detail=f"Unsupported file type. Allowed: {', '.join(allowed)}.")
     if body.size_bytes > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=400, detail=f"File is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.")
+        raise HTTPException(status_code=400, detail=too_large_message(body.size_bytes))
 
 
 @router.post(

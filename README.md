@@ -144,9 +144,10 @@ yet, 422 validation or idempotency mismatch. Interactive docs at `/docs` when ru
   list. The result is one byte per triangle, stored with the analysis, so "Show in 3D" paints thin spots
   red without re-measuring. One 1 mm limit for every material, because the analysis runs once per file,
   before a material is chosen. Measured against the worker's limits (Lambda image, 1024 MB): a
-  1M-triangle STL takes about 25 s and fits in memory; past 250k triangles a fixed sample of rays is used
-  and the map isn't stored (a DynamoDB item holds 400 KB). Faces pointing inward make the result
-  unreliable, and the check says so.
+  1M-triangle STL takes about 25 s and fits in memory, with room to spare now that uploads stop at
+  25 MB (about 520k triangles). Past 250k triangles a fixed sample of rays is used and the map isn't
+  stored (a DynamoDB item holds 400 KB); a pass then says "Passed on a sample of N of M triangles."
+  Faces pointing inward make the result unreliable, and the check says so.
 - **Dead-letter queues.** After 3 failed tries a message moves to a DLQ instead of retrying forever.
   The SQS triggers report partial batch failures, so one bad message doesn't retry the whole batch.
 - **Quotes expire.** Each quote has `valid_until` (7 days), and after that it reads `expired`.
@@ -329,8 +330,8 @@ This is a teaching-sized system, not a product. The main gaps:
   organisation (Cognito groups, a custom attribute or the customer's own IdP), with roles and scopes.
 - **Caching:** analyses live in DynamoDB only. A real system would put a Redis cache in front.
 - **Push on AWS:** the client polls. An API Gateway WebSocket API would push `quote.ready`.
-- **Big files:** a single pre-signed POST, capped at 50 MB. Large assemblies need multipart,
-  resumable uploads.
+- **Big files:** a single pre-signed POST, capped at 25 MB (checked in the browser first, then by the
+  API and by S3's size condition). Large assemblies need multipart, resumable uploads.
 - **Abuse limits:** one global API throttle shared by everyone, concurrency caps, request limits and
   fixed per-user daily counts. A real system would add per-partner rate limits and paid quotas.
 - **STEP on AWS:** the deployed DFM worker handles STL. STEP needs the worker as a container-image
