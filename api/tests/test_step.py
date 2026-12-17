@@ -26,6 +26,12 @@ def test_plate_measurements_and_holes() -> None:
     assert analysis.hole_count == 2
     assert analysis.watertight is True
     assert analysis.warnings == []
+    # Only the checks that mean something on an exact solid; all pass.
+    assert [(c.code, c.status) for c in analysis.checks] == [
+        ("EXCEEDS_BUILD_VOLUME", "passed"),
+        ("FLOATING_PARTS", "passed"),
+        ("TOO_THIN", "passed"),
+    ]
 
 
 @pytest.mark.unit  # pure function, no app

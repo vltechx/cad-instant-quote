@@ -42,7 +42,7 @@ def test_worker_analyzes_cube(api: Api) -> None:
 
     body = api.get_file(file_id).json()
     assert body["status"] == "analyzed"
-    assert body["dfm_version"] == "dfm-v1"
+    assert body["dfm_version"] == "dfm-v2"
     assert len(body["sha256"]) == 64
     assert body["analysis"]["volume_mm3"] == 1000.0
     assert body["analysis"]["warnings"] == []
@@ -95,13 +95,13 @@ def test_new_dfm_version_does_not_reuse_old_results(
     first = api.upload_sample("cube_10mm.stl")
     api.process()
 
-    monkeypatch.setattr(dfm_worker, "DFM_VERSION", "dfm-v2")
+    monkeypatch.setattr(dfm_worker, "DFM_VERSION", "dfm-v3")
     second = api.upload_sample("cube_10mm.stl")
     api.process()
 
     assert len(analyze_calls) == 2
-    assert api.get_file(first).json()["dfm_version"] == "dfm-v1"
-    assert api.get_file(second).json()["dfm_version"] == "dfm-v2"
+    assert api.get_file(first).json()["dfm_version"] == "dfm-v2"
+    assert api.get_file(second).json()["dfm_version"] == "dfm-v3"
 
 
 def test_duplicate_queue_message_is_ignored(api: Api, services: Services, analyze_calls: list[str]) -> None:

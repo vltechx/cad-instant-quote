@@ -68,7 +68,7 @@ def test_whole_flow_from_register_to_ready_quote(
     analyzed = file_status(file_id)
     assert analyzed["status"] == "analyzed"
     assert analyzed["sha256"] == sha256_hex(data)
-    assert analyzed["dfm_version"] == "dfm-v1"
+    assert analyzed["dfm_version"] == "dfm-v2"
     assert analyzed["analysis"]["warnings"] == []
 
     # 6. Ask for a quote: 202 at once, and one job on the quote queue with the same correlation ID.
@@ -89,7 +89,7 @@ def test_whole_flow_from_register_to_ready_quote(
     assert quote["total_usd"] == 25.30
     assert quote["lead_time_days"] == 5
     assert quote["warnings"] == []
-    assert quote["dfm_version"] == "dfm-v1"
+    assert quote["dfm_version"] == "dfm-v2"
     assert quote["is_fake"] is True
 
     # The same correlation ID is on every step's log line: API, storage event, both workers.

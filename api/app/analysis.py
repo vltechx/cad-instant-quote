@@ -1,16 +1,19 @@
 """Geometry analysis for STL files. No web code here, so it is easy to test on its own."""
 
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from io import BytesIO
 
 import numpy as np
 import trimesh
 
-from app.models import Analysis, BoundingBox, DfmWarning
+from app.models import Analysis, BoundingBox, DfmCheck, DfmWarning, WarningCode
 
 # STL files have no units. We assume millimetres, the usual convention for 3D printing.
 
 BUILD_VOLUME_MM: tuple[float, float, float] = (380.0, 284.0, 380.0)
 FIT_TOLERANCE_MM = 1e-6  # ignore floating-point noise when a part exactly touches the limit
+MIN_SIZE_MM = 1.0  # thinner than this in every direction is hard to print reliably (SLS/SLA walls ~0.8 mm)
 
 
 class InvalidMeshError(ValueError):
@@ -85,10 +88,73 @@ def check_watertight(mesh: trimesh.Trimesh) -> DfmWarning | None:
     )
 
 
+def check_single_body(mesh: trimesh.Trimesh) -> DfmWarning | None:
+    bodies = int(mesh.body_count)
+    if bodies <= 1:
+        return None
+    return DfmWarning(
+        code="FLOATING_PARTS",
+        severity="warning",
+        message=f"The file holds {bodies} separate bodies. They print as loose pieces, not one part.",
+    )
+
+
+def check_normals(mesh: trimesh.Trimesh) -> DfmWarning | None:
+    if mesh.is_winding_consistent:
+        return None
+    return DfmWarning(
+        code="INCONSISTENT_NORMALS",
+        severity="warning",
+        message="Some triangles face inward while their neighbours face outward. Slicers may fill or skip those areas.",
+    )
+
+
+def check_min_size(mesh: trimesh.Trimesh) -> DfmWarning | None:
+    thinnest = float(min(mesh.extents))
+    if thinnest >= MIN_SIZE_MM - FIT_TOLERANCE_MM:
+        return None
+    return DfmWarning(
+        code="TOO_THIN",
+        severity="warning",
+        message=f"The part is only {thinnest:g} mm thick at most. Under {MIN_SIZE_MM:g} mm it may break or not form.",
+    )
+
+
+@dataclass(frozen=True)
+class CheckSpec:
+    """One DFM check: the warning it raises, its title when shown in a checklist, and the test itself."""
+
+    code: WarningCode
+    title: str
+    run: Callable[[trimesh.Trimesh], DfmWarning | None]
+
+
+# Every check of the current DFM version, in display order. Changing this list means a new DFM_VERSION.
+BUILD_VOLUME = CheckSpec("EXCEEDS_BUILD_VOLUME", "Fits the build volume", check_build_volume)
+WATERTIGHT = CheckSpec("NOT_WATERTIGHT", "Closed solid (watertight)", check_watertight)
+SINGLE_BODY = CheckSpec("FLOATING_PARTS", "One body, no floating parts", check_single_body)
+NORMALS = CheckSpec("INCONSISTENT_NORMALS", "Faces point outward", check_normals)
+MIN_SIZE = CheckSpec("TOO_THIN", f"At least {MIN_SIZE_MM:g} mm thick", check_min_size)
+DFM_CHECKS: tuple[CheckSpec, ...] = (BUILD_VOLUME, WATERTIGHT, SINGLE_BODY, NORMALS, MIN_SIZE)
+
+
+def run_checks(
+    mesh: trimesh.Trimesh, specs: Sequence[CheckSpec] = DFM_CHECKS
+) -> tuple[list[DfmCheck], list[DfmWarning]]:
+    """Run each check; return every check with its outcome, and the warnings of the ones that failed."""
+    checks: list[DfmCheck] = []
+    warnings: list[DfmWarning] = []
+    for spec in specs:
+        warning = spec.run(mesh)
+        checks.append(DfmCheck(code=spec.code, title=spec.title, status=warning.severity if warning else "passed"))
+        if warning:
+            warnings.append(warning)
+    return checks, warnings
+
+
 def check_dfm(mesh: trimesh.Trimesh) -> list[DfmWarning]:
     """Run every design-for-manufacturing check and keep the ones that found a problem."""
-    results = [check_build_volume(mesh), check_watertight(mesh)]
-    return [w for w in results if w is not None]
+    return run_checks(mesh)[1]
 
 
 def has_errors(warnings: list[DfmWarning]) -> bool:
@@ -99,13 +165,15 @@ def has_errors(warnings: list[DfmWarning]) -> bool:
 def analyze_mesh(mesh: trimesh.Trimesh) -> Analysis:
     """Measure a mesh. Volume is only meaningful when the mesh is watertight."""
     low, high = mesh.bounds
+    checks, warnings = run_checks(mesh)
     return Analysis(
         volume_mm3=round(float(abs(mesh.volume)), 3),
         surface_area_mm2=round(float(mesh.area), 3),
         bounding_box=BoundingBox(min=_rounded(low), max=_rounded(high), size=_rounded(mesh.extents)),
         watertight=bool(mesh.is_watertight),
         triangle_count=int(len(mesh.faces)),
-        warnings=check_dfm(mesh),
+        warnings=warnings,
+        checks=checks,
     )
 
 

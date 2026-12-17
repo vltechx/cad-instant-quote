@@ -6,7 +6,19 @@ import numpy as np
 import pytest
 import trimesh
 
-from app.analysis import InvalidMeshError, analyze_mesh, analyze_stl, check_build_volume, has_errors, load_mesh
+from app.analysis import (
+    BUILD_VOLUME,
+    DFM_CHECKS,
+    MIN_SIZE,
+    InvalidMeshError,
+    analyze_mesh,
+    analyze_stl,
+    check_build_volume,
+    has_errors,
+    load_mesh,
+    run_checks,
+)
+from app.models import Analysis
 
 SampleBytes = Callable[[str], bytes]
 
@@ -95,3 +107,68 @@ def test_binary_stl_gives_same_result_as_ascii(sample_bytes: SampleBytes) -> Non
 def test_unreadable_or_empty_files_raise(data: bytes) -> None:
     with pytest.raises(InvalidMeshError):
         load_mesh(data)
+
+
+# --- dfm-v2: every check is listed with its outcome, and three more checks ---
+
+
+def _statuses(analysis: Analysis) -> dict[str, str]:
+    return {c.code: c.status for c in analysis.checks}
+
+
+def _stl_roundtrip(mesh: trimesh.Trimesh) -> bytes:
+    """Export to STL bytes, as a user's file would arrive (load_mesh merges vertices again)."""
+    return bytes(mesh.export(file_type="stl"))
+
+
+def test_cube_passes_every_check_in_display_order(sample_bytes: SampleBytes) -> None:
+    result = analyze_stl(sample_bytes("cube_10mm.stl"))
+
+    assert [c.code for c in result.checks] == [spec.code for spec in DFM_CHECKS]
+    assert {c.status for c in result.checks} == {"passed"}
+    assert result.checks[0].title == "Fits the build volume"
+
+
+@pytest.mark.parametrize(
+    ("sample", "failed"),
+    [
+        ("open_box_10mm.stl", {"NOT_WATERTIGHT": "warning"}),
+        ("bar_400x20x20mm.stl", {"EXCEEDS_BUILD_VOLUME": "error"}),
+    ],
+)
+def test_samples_fail_only_their_own_check(sample_bytes: SampleBytes, sample: str, failed: dict[str, str]) -> None:
+    statuses = _statuses(analyze_stl(sample_bytes(sample)))
+
+    assert {code: s for code, s in statuses.items() if s != "passed"} == failed
+
+
+def test_two_separate_bodies_are_floating_parts() -> None:
+    two = trimesh.util.concatenate([make_box(10, 10, 10), make_box(5, 5, 5).apply_translation((20, 0, 0))])
+    result = analyze_stl(_stl_roundtrip(two))
+
+    assert _statuses(result)["FLOATING_PARTS"] == "warning"
+    assert "2 separate bodies" in next(w.message for w in result.warnings if w.code == "FLOATING_PARTS")
+
+
+def test_a_flipped_triangle_is_inconsistent_normals() -> None:
+    box = make_box(10, 10, 10)
+    faces = box.faces.copy()
+    faces[0] = faces[0][::-1]  # one triangle turned inside out
+    result = analyze_stl(_stl_roundtrip(trimesh.Trimesh(box.vertices, faces, process=False)))
+
+    assert _statuses(result)["INCONSISTENT_NORMALS"] == "warning"
+
+
+@pytest.mark.parametrize(("thickness", "status"), [(0.5, "warning"), (1.0, "passed")])
+def test_thin_parts_get_a_warning(thickness: float, status: str) -> None:
+    result = analyze_stl(_stl_roundtrip(make_box(10, 10, thickness)))
+
+    assert _statuses(result)["TOO_THIN"] == status
+    assert has_errors(result.warnings) is False  # thin is a warning: it can still be quoted
+
+
+def test_check_status_matches_the_warning_severity() -> None:
+    checks, warnings = run_checks(make_box(400, 20, 0.5), [BUILD_VOLUME, MIN_SIZE])
+
+    assert [(c.code, c.status) for c in checks] == [("EXCEEDS_BUILD_VOLUME", "error"), ("TOO_THIN", "warning")]
+    assert [w.code for w in warnings] == ["EXCEEDS_BUILD_VOLUME", "TOO_THIN"]

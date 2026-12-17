@@ -3,8 +3,9 @@
 STEP holds an exact B-Rep (faces on real surfaces), not triangles, so:
 - volume and area come from the exact geometry (step_analyzer.py, copied from test-gen-agent);
 - holes are found from cylindrical faces (STL can't tell you that);
-- the build-volume check reuses analysis.py on a tessellated copy of the part;
-- no watertight check: a B-Rep *solid* is closed by definition. A file with no solid is rejected.
+- the size checks (build volume, one body, thickness) reuse analysis.py on a tessellated copy;
+- no watertight or normals check: a B-Rep *solid* is closed and oriented by definition. A file with
+  no solid is rejected.
 
 Imported lazily by the DFM worker, so STL-only installs never load Open CASCADE.
 """
@@ -14,11 +15,12 @@ from pathlib import Path
 
 from build123d import export_stl
 
-from app.analysis import InvalidMeshError, check_build_volume, load_mesh
+from app.analysis import BUILD_VOLUME, MIN_SIZE, SINGLE_BODY, InvalidMeshError, load_mesh, run_checks
 from app.models import Analysis, BoundingBox
 from app.step_analyzer import StepFileError, analyze_shape, load_step
 
 TESSELLATION_TOLERANCE_MM = 0.05  # max distance between the triangles and the true surface
+STEP_CHECKS = (BUILD_VOLUME, SINGLE_BODY, MIN_SIZE)
 
 
 def _rounded(values: list[float]) -> list[float]:
@@ -40,14 +42,15 @@ def analyze_step_bytes(data: bytes) -> Analysis:
         mesh = load_mesh(stl_path.read_bytes())
 
     low, high = mesh.bounds
-    warning = check_build_volume(mesh)
+    checks, warnings = run_checks(mesh, STEP_CHECKS)
     return Analysis(
         volume_mm3=round(report.volume_mm3, 3),
         surface_area_mm2=round(report.area_mm2, 3),
         bounding_box=BoundingBox(min=_rounded(list(low)), max=_rounded(list(high)), size=_rounded(list(report.bbox_mm))),
         watertight=True,
         triangle_count=int(len(mesh.faces)),
-        warnings=[warning] if warning else [],
+        warnings=warnings,
+        checks=checks,
         source_format="step",
         hole_count=report.hole_count,
     )

@@ -7,7 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Material = Literal["PA12", "RESIN"]
 Severity = Literal["error", "warning"]
-WarningCode = Literal["EXCEEDS_BUILD_VOLUME", "NOT_WATERTIGHT"]
+WarningCode = Literal["EXCEEDS_BUILD_VOLUME", "NOT_WATERTIGHT", "FLOATING_PARTS", "INCONSISTENT_NORMALS", "TOO_THIN"]
+CheckStatus = Literal["passed", "warning", "error"]
 
 # Exactly three numbers: [x, y, z] in millimetres.
 Vector3 = Annotated[list[float], Field(min_length=3, max_length=3)]
@@ -42,6 +43,14 @@ class DfmWarning(BaseModel):
     )
 
 
+class DfmCheck(BaseModel):
+    """One DFM check that was run, and how the part did. A failed check has a matching warning (same code)."""
+
+    code: WarningCode = Field(description="The warning code this check raises when it fails.")
+    title: str = Field(description="What the check looks for, phrased as the good outcome.", examples=["Closed solid"])
+    status: CheckStatus = Field(description='"passed", or the severity of the warning it raised.')
+
+
 class Quote(BaseModel):
     """A FAKE price for printing the part. Invented rates, for learning only."""
 
@@ -70,6 +79,8 @@ class Analysis(BaseModel):
     # Added in cad-instant-quote (phase 9). Defaults keep STL results exactly as before.
     source_format: Literal["stl", "step"] = Field(default="stl", description="STEP sizes are exact; STL is triangles.")
     hole_count: int | None = Field(default=None, description="Round through/blind holes. STEP only; null for STL.")
+    # Added in dfm-v2: every check that ran, passed or not. Empty in analyses stored under dfm-v1.
+    checks: list[DfmCheck] = Field(default_factory=list, description="Every DFM check run, in display order.")
 
 
 # ---------------------------------------------------------------------------------------------

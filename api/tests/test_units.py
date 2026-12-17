@@ -124,7 +124,7 @@ def test_analysis_store_is_keyed_by_hash_and_dfm_version() -> None:
     store.put(sha256_hex(data), DFM_VERSION, analyze_stl(data))
 
     assert store.get(sha256_hex(data), DFM_VERSION) is not None
-    assert store.get(sha256_hex(data), "dfm-v2") is None  # a new DFM version never reuses old results
+    assert store.get(sha256_hex(data), DFM_VERSION + "-next") is None  # a new DFM version never reuses old results
     assert store.get(sha256_hex(data + b" "), DFM_VERSION) is None  # one byte different = another file
 
 
