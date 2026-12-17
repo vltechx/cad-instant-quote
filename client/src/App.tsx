@@ -7,6 +7,7 @@ import { useQuoteNotifications } from './api/notifications';
 import { DEV_USERS, setToken } from './api/session';
 import { cognitoLogoutUrl, type CognitoSettings } from './auth/config';
 import { AccountBar, SignInCard } from './auth/SignIn';
+import { useResumeSession } from './auth/useResumeSession';
 import { PluginPanel } from './components/PluginPanel';
 import { PreviewCard } from './components/PreviewCard';
 
@@ -86,9 +87,10 @@ export function DevApp() {
   );
 }
 
-/** Deployed API: Google sign-in through Cognito. The access token stays in memory. */
+/** Deployed API: Google sign-in through Cognito. Tokens live in sessionStorage: a reload stays signed in. */
 export function CognitoApp({ settings }: { settings: CognitoSettings }) {
   const auth = useAuth();
+  useResumeSession();
   const [file, setFile] = useState<File | null>(null);
   const [previewFile, setPreviewFile] = useState<File | null>(null); // signed out: view only, never uploaded
   const token = auth.isAuthenticated ? (auth.user?.access_token ?? null) : null;
@@ -98,7 +100,7 @@ export function CognitoApp({ settings }: { settings: CognitoSettings }) {
   const notifications = useQuoteNotifications(token ?? '', false); // no WebSocket on AWS: poll
 
   async function signOut() {
-    await auth.removeUser(); // forget the tokens in memory
+    await auth.removeUser(); // forget this tab's saved tokens
     window.location.assign(cognitoLogoutUrl(settings, window.location.origin)); // end the Cognito session too
   }
 
@@ -112,7 +114,8 @@ export function CognitoApp({ settings }: { settings: CognitoSettings }) {
           </header>
           <SignInCard
             loading={auth.isLoading || auth.activeNavigator !== undefined}
-            error={auth.error?.message}
+            // A failed silent renewal just means "sign in again": no error message for it.
+            error={auth.error?.source === 'signinSilent' ? undefined : auth.error?.message}
             onSignIn={() => void auth.signinRedirect()}
             onTryAnotherAccount={() => void signOut()}
           />

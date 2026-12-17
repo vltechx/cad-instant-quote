@@ -8,7 +8,7 @@
 // Flow: Authorization Code + PKCE. oidc-client-ts always sends a PKCE challenge, so a stolen code is
 // useless without the verifier that never left this tab.
 
-import { InMemoryWebStorage, WebStorageStateStore } from 'oidc-client-ts';
+import { WebStorageStateStore } from 'oidc-client-ts';
 import type { AuthProviderProps } from 'react-oidc-context';
 
 export type AuthMode = 'dev' | 'cognito';
@@ -50,8 +50,11 @@ export function oidcConfig(settings: CognitoSettings, origin: string): AuthProvi
     scope: 'openid email profile',
     // Go straight to Google instead of Cognito's own page with a single "Continue with Google" button.
     extraQueryParams: { identity_provider: 'Google' },
-    // Tokens live in memory only: nothing for an injected script to read from storage, gone on reload.
-    userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
+    // Tokens live in sessionStorage: a reload stays signed in, closing the tab signs out, and other tabs
+    // and sites can't see them. The trade-off: a script injected into this page could read them while
+    // the tab is open (it could also call the API from the page anyway). Never localStorage, which would
+    // keep them on disk across browser restarts. An expired token after a long break: useResumeSession.
+    userStore: new WebStorageStateStore({ store: window.sessionStorage }),
     // The short-lived redirect state (incl. the PKCE verifier) must survive the trip to Google and back,
     // so it goes in sessionStorage: this tab only, removed once the sign-in completes.
     stateStore: new WebStorageStateStore({ store: window.sessionStorage }),

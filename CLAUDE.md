@@ -179,7 +179,8 @@ cad-instant-quote/
   Never put that address or the API URL in committed files. Cognito remembers the last Google account:
   the sign-in card's "Try another account" ends the Cognito session after an allowlist refusal. aws mode: caller = Cognito `sub` (one tenant per user, access tokens only); DEV_TOKENS
   ignored. Allowlist via a V1_0 pre-token-generation Lambda (`ALLOWED_EMAILS`). Client: `VITE_AUTH_MODE`
-  dev|cognito, oidc-client-ts + react-oidc-context, tokens in memory. Google values only in api/.env.
+  dev|cognito, oidc-client-ts + react-oidc-context, tokens in sessionStorage
+  (a reload stays signed in; `useResumeSession` renews an expired access token with the refresh token on load). Google values only in api/.env.
 - Sample parts in the client (`SampleButtons`, files in `client/public/samples/`, copies of `api/samples/`).
   Signed out (cognito mode), `PreviewCard` shows a sample or the visitor's own STL in 3D only: no API
   calls. In the plugin panel (signed in, or dev mode) a sample is uploaded like a picked file: DFM + quote.

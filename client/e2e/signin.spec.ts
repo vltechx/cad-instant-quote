@@ -2,7 +2,7 @@
 // Google" (no upload picker), and clicking it sends the browser to Cognito's authorize endpoint with
 // Authorization Code + PKCE and Google preselected. Both Cognito URLs are intercepted below.
 // Signed out, the 3D viewer still works for the sample parts and your own STL, with no API calls.
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { FAKE_COGNITO } from './fakeCognito';
 
 // The discovery document Cognito serves at <authority>/.well-known/openid-configuration (trimmed).
@@ -115,4 +115,89 @@ test('signed out: sample parts and your own STL open in the 3D viewer, with no A
 
   await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible(); // still signed out
   expect(apiCalls).toEqual([]);
+});
+
+// --- Staying signed in across a reload (tokens in sessionStorage) ---
+
+const b64url = (value: object): string => Buffer.from(JSON.stringify(value)).toString('base64url');
+/** An ID token shaped like Cognito's. The client reads its claims but doesn't check the signature
+ *  (the API does that for access tokens), so a dummy signature is enough here. */
+function fakeIdToken(): string {
+  const now = Math.floor(Date.now() / 1000);
+  const claims = { iss: FAKE_COGNITO.authority, aud: FAKE_COGNITO.clientId, sub: 'user-1', email: 'alice@example.com', iat: now, exp: now + 3600 };
+  return `${b64url({ alg: 'RS256', typ: 'JWT' })}.${b64url(claims)}.sig`;
+}
+
+/** Stubs Cognito for a full sign-in; returns the grant_type of every token request. */
+async function stubCognitoSignIn(page: Page, refresh: 'works' | 'fails' = 'works'): Promise<string[]> {
+  const grants: string[] = [];
+  await page.route(`${FAKE_COGNITO.authority}/.well-known/openid-configuration`, (route) =>
+    route.fulfill({ json: discovery, headers: { 'access-control-allow-origin': '*' } }),
+  );
+  await page.route(`${FAKE_COGNITO.domain}/oauth2/authorize**`, (route) => {
+    const state = new URL(route.request().url()).searchParams.get('state') ?? '';
+    return route.fulfill({ status: 302, headers: { location: `http://localhost:5175/?code=fake-code&state=${state}` } });
+  });
+  await page.route(`${FAKE_COGNITO.domain}/oauth2/token`, (route) => {
+    const grant = new URLSearchParams(route.request().postData() ?? '').get('grant_type') ?? '';
+    grants.push(grant);
+    const headers = { 'access-control-allow-origin': '*' };
+    if (grant === 'refresh_token' && refresh === 'fails') {
+      return route.fulfill({ status: 400, headers, json: { error: 'invalid_grant' } });
+    }
+    return route.fulfill({
+      headers,
+      json: { access_token: `access-${grants.length}`, id_token: fakeIdToken(), refresh_token: 'refresh-1', token_type: 'Bearer', expires_in: 3600 },
+    });
+  });
+  return grants;
+}
+
+const USER_KEY = `oidc.user:${FAKE_COGNITO.authority}:${FAKE_COGNITO.clientId}`;
+
+/** Make the saved access token look expired, as after more than an hour away. */
+async function expireSavedToken(page: Page): Promise<void> {
+  await page.evaluate((key) => {
+    const user = JSON.parse(window.sessionStorage.getItem(key)!) as { expires_at: number };
+    user.expires_at = Math.floor(Date.now() / 1000) - 60;
+    window.sessionStorage.setItem(key, JSON.stringify(user));
+  }, USER_KEY);
+}
+
+test('a reload stays signed in: tokens in sessionStorage, nothing in localStorage', async ({ page }) => {
+  const grants = await stubCognitoSignIn(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
+  await expect(page.getByText('Signed in as')).toContainText('alice@example.com');
+
+  await page.reload();
+  await expect(page.getByText('Signed in as')).toContainText('alice@example.com');
+  expect(grants).toEqual(['authorization_code']); // the saved token was still valid: no new request
+  expect(await page.evaluate((key) => window.sessionStorage.getItem(key) !== null, USER_KEY)).toBe(true);
+  expect(await page.evaluate(() => Object.keys(window.localStorage))).toEqual([]);
+});
+
+test('after the access token expired, a reload renews it with the refresh token', async ({ page }) => {
+  const grants = await stubCognitoSignIn(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
+  await expect(page.getByText('Signed in as')).toBeVisible();
+
+  await expireSavedToken(page);
+  await page.reload();
+  await expect(page.getByText('Signed in as')).toContainText('alice@example.com');
+  expect(grants).toEqual(['authorization_code', 'refresh_token']);
+});
+
+test('if the refresh token is no longer valid, a reload shows the sign-in card, without an error', async ({ page }) => {
+  await stubCognitoSignIn(page, 'fails');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
+  await expect(page.getByText('Signed in as')).toBeVisible();
+
+  await expireSavedToken(page);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect.poll(() => page.evaluate((key) => window.sessionStorage.getItem(key), USER_KEY)).toBeNull();
 });

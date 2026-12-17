@@ -31,7 +31,7 @@ function parseUsers(value: string | undefined): DevUser[] {
 export const DEV_USERS: DevUser[] =
   import.meta.env.VITE_AUTH_MODE === 'cognito' ? [] : parseUsers(import.meta.env.VITE_DEV_TOKENS);
 
-// In memory only, never in localStorage.
+// The token for the current request, in memory (cognito mode: oidc-client-ts keeps it in sessionStorage).
 let currentToken: string | null = DEV_USERS[0]?.token ?? null;
 
 export function getToken(): string | null {

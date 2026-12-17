@@ -96,7 +96,7 @@ yet, 422 validation or idempotency mismatch. Interactive docs at `/docs` when ru
 - **Google sign-in, checked before Lambda runs.** On AWS, API Gateway's JWT authorizer verifies the
   Cognito access token on every `/v1` call; a missing or bad token gets 401 without invoking Lambda.
   Only CORS preflight (`OPTIONS`) skips the check, because browsers never send a token with it; the
-  app answers it for allowed origins only. The browser uses Authorization Code + PKCE (no client secret) and keeps tokens in memory only.
+  app answers it for allowed origins only. The browser uses Authorization Code + PKCE (no client secret) and keeps tokens in `sessionStorage` (this tab only), so a reload stays signed in.
   Details in [Sign-in](#sign-in-google-through-cognito).
 - **404, not 403, plus tenant isolation.** Another organisation's file or quote looks exactly like one
   that doesn't exist, so IDs can't be probed. Ownership is checked per tenant, not just per user.
@@ -208,9 +208,11 @@ Google sends you back through Cognito to the client with a one-time code, and th
 signature, issuer, expiry and app client before Lambda runs. The API reads the user's `sub` from the
 verified claims, and **each user is their own tenant**, so tenant isolation and 404-not-403 work as
 before. A sign-in Lambda refuses emails that aren't in `ALLOWED_EMAILS`, at sign-in and at every token
-refresh. Tokens are kept in memory, not in `localStorage`: a page reload means one more click on
-"Sign in with Google" (no password, Google and Cognito remember you), and an injected script finds
-nothing stored.
+refresh. Tokens are kept in `sessionStorage`, not `localStorage`: a reload stays signed in, closing the
+tab signs out, and nothing stays on disk after the browser closes. If the access token (1 hour) expired
+while you were away, the client swaps the refresh token (1 day) for new ones on load; if that fails, you
+see the sign-in card again. The trade-off: a script injected into the page could read the tokens while
+the tab is open (in-memory tokens avoided that, at the cost of signing in again on every reload).
 
 **Cost.** Cognito's Lite tier is free for up to 10,000 monthly active users who sign in with a social
 provider like Google, with no 12-month expiry, and it's available on the AWS Free plan. The prefix login
