@@ -9,7 +9,7 @@ import { DEV_USERS, setToken } from './api/session';
 import { cognitoLogoutUrl, type CognitoSettings } from './auth/config';
 import { AccountBar, SignInCard } from './auth/SignIn';
 import { useResumeSession } from './auth/useResumeSession';
-import { PluginPanel } from './components/PluginPanel';
+import { PanelHeader, PluginPanel } from './components/PluginPanel';
 import { PreviewCard } from './components/PreviewCard';
 
 // three.js is ~150 KB gzipped: load the viewer only when a part is opened, not for the sign-in screen.
@@ -124,10 +124,7 @@ export function CognitoApp({ settings }: { settings: CognitoSettings }) {
     return (
       <CadWindow file={previewFile}>
         <aside className="panel">
-          <header className="panel-header">
-            <h1>Instant Quote</h1>
-            <p className="muted small">CAD plugin simulator (a real plugin would be C#/C++ with an embedded web panel)</p>
-          </header>
+          <PanelHeader />
           <SignInCard
             loading={auth.isLoading || auth.activeNavigator !== undefined}
             // A failed silent renewal just means "sign in again": no error message for it.

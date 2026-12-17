@@ -175,7 +175,10 @@ export function QuoteResult({ quote }: { quote: QuoteResponse }) {
     <section className="card">
       <div className="quote-header">
         <h3 className="card-title">Quote</h3>
-        {quote.status === 'expired' ? <Chip tone="bad">Expired</Chip> : <Chip tone="warn">Fake quote</Chip>}
+        <span className="chips">
+          {quote.status === 'expired' && <Chip tone="bad">Expired</Chip>}
+          <Chip tone="warn">Fake quote</Chip>
+        </span>
       </div>
       <p className="total">{usd(quote.total_usd)}</p>
       <p className="muted">

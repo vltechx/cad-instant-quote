@@ -31,6 +31,21 @@ interface PluginPanelProps {
   onHighlight: (code: WarningCode | null) => void;
 }
 
+/** The panel's title, signed in or out. Says up front that every price here is fake. */
+export function PanelHeader() {
+  return (
+    <header className="panel-header">
+      <div className="panel-title">
+        <h1>Instant Quote</h1>
+        <span className="chip chip-warn" title="Invented rates for a learning project. Not a real price or offer.">
+          Demo · fake prices
+        </span>
+      </div>
+      <p className="muted small">CAD plugin simulator (a real plugin would be C#/C++ with an embedded web panel)</p>
+    </header>
+  );
+}
+
 const messagesOf = (error: Error) => (error instanceof ApiError ? error.messages : [error.message]);
 
 export function PluginPanel({ token, identity, account, notifications, onFileChosen, highlight, onHighlight }: PluginPanelProps) {
@@ -94,10 +109,7 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
 
   return (
     <aside className="panel">
-      <header className="panel-header">
-        <h1>Instant Quote</h1>
-        <p className="muted small">CAD plugin simulator (a real plugin would be C#/C++ with an embedded web panel)</p>
-      </header>
+      <PanelHeader />
       {account}
 
       <label className="field">
@@ -145,7 +157,11 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
           <button type="button" className="primary" disabled={blocked || !qtyValid || createQuote.isPending} onClick={getQuote}>
             {createQuote.isPending ? 'Requesting…' : 'Get quote'}
           </button>
-          {blocked && <p className="muted small">The part has DFM errors, so it can't be quoted.</p>}
+          {blocked ? (
+            <p className="muted small">The part has DFM errors, so it can't be quoted.</p>
+          ) : (
+            <p className="muted small">Quotes here are fake: invented rates for a demo, not a real price or offer.</p>
+          )}
         </>
       )}
 

@@ -34,6 +34,7 @@ test('signed out: Sign in with Google goes to Cognito with PKCE, no dev tokens a
   // Only the sign-in card: no file picker, no dev-user switcher, no API calls before sign-in.
   const signIn = page.getByRole('button', { name: 'Sign in with Google' });
   await expect(signIn).toBeVisible();
+  await expect(page.getByText('Demo · fake prices')).toBeVisible(); // even before sign-in
   await expect(page.getByLabel(/Part file/)).toHaveCount(0);
   await expect(page.getByText('dev token')).toHaveCount(0);
   expect(await page.evaluate(() => Object.keys(window.localStorage))).toEqual([]); // nothing stored

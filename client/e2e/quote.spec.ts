@@ -8,6 +8,7 @@ const sample = (name: string): string => fileURLToPath(new URL(`../../api/sample
 test('pick an STL file and get a quote', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('CAD plugin simulator')).toBeVisible();
+  await expect(page.getByText('Demo · fake prices')).toBeVisible(); // said before any price is shown
 
   await page.getByLabel(/Part file/).setInputFiles(sample('cube_10mm.stl'));
 
@@ -29,7 +30,8 @@ test('pick an STL file and get a quote', async ({ page }) => {
 
   await expect(page.locator('.total')).toHaveText('$25.30', { timeout: 20_000 });
   await expect(page.getByText('5 days')).toBeVisible();
-  await expect(page.getByText(/fake/i).first()).toBeVisible();
+  await expect(page.locator('.quote-header')).toContainText('Fake quote');
+  await expect(page.getByText('FAKE QUOTE for a learning project. Not a real price or offer.')).toBeVisible();
 });
 
 test('a sample part button runs the same upload → DFM → quote flow', async ({ page }) => {

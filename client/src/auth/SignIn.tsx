@@ -28,7 +28,7 @@ export function SignInCard({ loading, error, onSignIn, onTryAnotherAccount }: Si
   return (
     <section className="card signin" aria-label="Sign in">
       <p className="card-title">Sign in to run DFM checks and get an instant quote</p>
-      <p className="muted small">Your parts and quotes stay private to your account.</p>
+      <p className="muted small">Your parts and quotes stay private to your account. Quotes are a demo: the prices are fake.</p>
       <button type="button" className="primary" onClick={onSignIn} disabled={loading}>
         {loading ? 'Signing in…' : 'Sign in with Google'}
       </button>

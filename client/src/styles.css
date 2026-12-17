@@ -40,7 +40,9 @@ code { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: br
   grid-area: panel; overflow-y: auto; overflow-x: hidden; padding: 14px; display: flex; flex-direction: column; gap: 12px;
   background: var(--surface); border-left: 1px solid var(--border);
 }
-.panel-header h1 { font-size: 15px; margin: 0 0 2px; }
+.panel-header h1 { font-size: 15px; margin: 0; }
+.panel-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+.chips { display: inline-flex; gap: 4px; }
 .panel-header p { margin: 0; }
 
 .field { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
