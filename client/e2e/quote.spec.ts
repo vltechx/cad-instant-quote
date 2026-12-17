@@ -17,9 +17,14 @@ test('pick an STL file and get a quote', async ({ page }) => {
   await expect(preview).toHaveAttribute('data-triangles', '12');
   await expect(preview.locator('canvas')).toBeVisible();
 
+  // Measured in the browser, under the viewport, as soon as the part loads.
+  await expect(page.getByLabel('Dimensions')).toContainText('10.00 mm (0.394 in)');
+  await expect(page.getByLabel('Dimensions')).toContainText('1,000.00 mm³');
+
   // The button only appears once the file is uploaded and analyzed.
   const getQuote = page.getByRole('button', { name: 'Get quote' });
   await expect(getQuote).toBeEnabled({ timeout: 20_000 });
+  await expect(page.getByLabel('DFM checks')).toContainText('5/5 passed'); // every dfm-v2 check, all passed
   await getQuote.click();
 
   await expect(page.locator('.total')).toHaveText('$25.30', { timeout: 20_000 });
@@ -31,9 +36,17 @@ test('a sample part button runs the same upload → DFM → quote flow', async (
   await page.goto('/');
   await page.getByRole('button', { name: 'Open box 10 mm' }).click();
 
-  await expect(page.getByRole('img', { name: '3D preview of open_box_10mm.stl' })).toHaveAttribute('data-state', 'ready');
+  const box = page.getByRole('img', { name: '3D preview of open_box_10mm.stl' });
+  await expect(box).toHaveAttribute('data-state', 'ready');
+  await expect(box).toHaveAttribute('data-open-edges', '4'); // the rim of the missing side
+  await expect(page.getByLabel('Dimensions')).toContainText('Open mesh');
   // Analyzed on the server: an open box is not watertight, so it gets a DFM warning but can still be quoted.
-  await expect(page.getByText(/watertight/i).first()).toBeVisible({ timeout: 20_000 });
+  const closedSolid = page.locator('.check', { hasText: 'Closed solid' });
+  await expect(closedSolid).toHaveClass(/check-warning/, { timeout: 20_000 });
+  await expect(page.getByLabel('DFM checks')).toContainText('4/5 passed');
+  await closedSolid.getByRole('button', { name: 'Show in 3D' }).click();
+  await expect(box).toHaveAttribute('data-highlight', 'NOT_WATERTIGHT');
+  await expect(closedSolid.getByRole('button', { name: 'Hide in 3D' })).toHaveAttribute('aria-pressed', 'true');
   const getQuote = page.getByRole('button', { name: 'Get quote' });
   await expect(getQuote).toBeEnabled();
   await getQuote.click();
@@ -43,4 +56,34 @@ test('a sample part button runs the same upload → DFM → quote flow', async (
   await page.getByRole('button', { name: 'Bar 400 × 20 × 20 mm' }).click();
   await expect(page.getByText("The part has DFM errors, so it can't be quoted.")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('button', { name: 'Get quote' })).toBeDisabled();
+  const buildVolume = page.locator('.check', { hasText: 'Fits the build volume' });
+  await expect(buildVolume).toHaveClass(/check-error/);
+  await buildVolume.getByRole('button', { name: 'Show in 3D' }).click(); // a new file cleared the last highlight
+  await expect(page.getByRole('img', { name: '3D preview of bar_400x20x20mm.stl' })).toHaveAttribute('data-highlight', 'EXCEEDS_BUILD_VOLUME');
+});
+
+test('viewer tools: standard views, display modes and a section plane', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Cube 10 mm' }).click();
+  const cube = page.getByRole('img', { name: '3D preview of cube_10mm.stl' });
+  await expect(cube).toHaveAttribute('data-state', 'ready');
+
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await expect(cube).toHaveAttribute('data-view', 'top');
+  await expect(page.getByRole('button', { name: 'Top', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Home' }).click();
+  await expect(cube).toHaveAttribute('data-view', 'iso');
+
+  await page.getByLabel('Display mode').selectOption('wireframe');
+  await expect(cube).toHaveAttribute('data-display', 'wireframe');
+
+  await page.getByRole('button', { name: 'Section' }).click();
+  const section = page.getByRole('group', { name: 'Section plane' });
+  await section.getByRole('button', { name: 'X', exact: true }).click();
+  await expect(cube).toHaveAttribute('data-section', 'x');
+  await expect(section).toContainText('x = 0.00 mm'); // starts through the middle
+  await section.getByRole('slider').fill('1');
+  await expect(section).toContainText('x = 5.00 mm');
+  await section.getByRole('button', { name: 'Off' }).click();
+  await expect(cube).toHaveAttribute('data-section', 'off');
 });

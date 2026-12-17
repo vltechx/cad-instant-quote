@@ -64,7 +64,7 @@ flowchart LR
    reads the file ID from the key, marks the record `uploaded` and puts "analyze this file" on the
    **file queue**.
 5. **Analyze once, early.** The **DFM worker** reads the file queue, downloads the file, hashes it,
-   and looks up `(sha256, dfm-v1)` in the **analysis store**. On a miss it measures the geometry and
+   and looks up `(sha256, dfm-v2)` in the **analysis store**. On a miss it measures the geometry and
    runs the DFM checks (build volume, watertight; holes for STEP), saves the result, and marks the
    file `analyzed`. This usually finishes before the user even picks a material.
 6. **Request a quote.** `POST /v1/quotes` with file IDs, material, process, quantity and an

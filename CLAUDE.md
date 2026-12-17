@@ -185,6 +185,12 @@ cad-instant-quote/
   Signed out (cognito mode), `PreviewCard` shows a sample or the visitor's own STL in 3D only: no API
   calls. In the plugin panel (signed in, or dev mode) a sample is uploaded like a picked file: DFM + quote.
   E2E tests in `signin.spec.ts` and `quote.spec.ts`.
+- DFM is dfm-v2 (2026-12-17): five checks in one catalogue (`DFM_CHECKS` in analysis.py), and
+  `Analysis.checks` lists each with passed/warning/error. Not deployed yet: the live API is still dfm-v1
+  (the client falls back to the warnings list when `checks` is empty).
+- Viewer (client/src/viewer/): `PartScene` (three.js, no React) with views, display modes, section
+  plane, DFM highlights; `ViewerControls` (toolbars, section popover, dimensions bar); `geometry.ts`
+  (volume, open edges, winding, bodies). "Show in 3D" state lives in App.tsx (`highlight`).
 - Extras beyond the brief: `mypy --strict` in `make test`; WebSocket auth by first message + Origin
   check; HMAC partner webhooks; `expired` quote status; multi-file quotes (one line per file).
 

@@ -4,7 +4,8 @@
 export type Material = 'PA12' | 'RESIN';
 export type Process = 'SLS' | 'SLA';
 export type Severity = 'error' | 'warning';
-export type WarningCode = 'EXCEEDS_BUILD_VOLUME' | 'NOT_WATERTIGHT';
+export type WarningCode = 'EXCEEDS_BUILD_VOLUME' | 'NOT_WATERTIGHT' | 'FLOATING_PARTS' | 'INCONSISTENT_NORMALS' | 'TOO_THIN';
+export type CheckStatus = 'passed' | 'warning' | 'error';
 export type FileStatus = 'awaiting_upload' | 'uploaded' | 'analyzing' | 'analyzed' | 'failed';
 export type QuoteStatus = 'processing' | 'ready' | 'failed' | 'expired';
 
@@ -23,6 +24,13 @@ export interface DfmWarning {
   message: string;
 }
 
+/** One DFM check that ran (dfm-v2 on). A failed check has a warning with the same code. */
+export interface DfmCheck {
+  code: WarningCode;
+  title: string;
+  status: CheckStatus;
+}
+
 export interface Analysis {
   volume_mm3: number;
   surface_area_mm2: number;
@@ -32,6 +40,8 @@ export interface Analysis {
   warnings: DfmWarning[];
   source_format?: 'stl' | 'step';
   hole_count?: number | null;
+  /** Every check run, in display order. Missing or empty for analyses made under dfm-v1. */
+  checks?: DfmCheck[];
 }
 
 /** 201 from POST /v1/files. */

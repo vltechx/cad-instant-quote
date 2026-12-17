@@ -13,8 +13,12 @@ React app, the **CAD plugin simulator**, stands in for the plugin; a real plugin
 with an embedded web panel. Its pretend CAD viewport shows the picked STL in 3D, read in the
 browser with three.js (open parts show their inside in orange). Before sign-in, visitors can already
 open the sample parts or their own STL in that viewer; nothing is sent to the API until they sign in.
-After sign-in, the same sample buttons sit beside the file picker and run the full upload → DFM → quote flow. The backend runs on AWS serverless (API Gateway, Lambda, S3, SQS,
-DynamoDB) and also fully locally with no AWS account.
+After sign-in, the same sample buttons sit beside the file picker and run the full upload → DFM → quote flow.
+The viewport has CAD-style tools: fit and zoom, Iso/Front/Top/Right views, display modes (shaded,
+edges, wireframe, X-ray), a section plane with a slider, and a dimensions bar (mm and inches). The
+plugin panel lists every DFM check with its outcome, and **Show in 3D** marks a failed one in the
+viewport (open edges in red, the build volume as a box, loose bodies in amber). The backend runs on
+AWS serverless (API Gateway, Lambda, S3, SQS, DynamoDB) and also fully locally with no AWS account.
 
 ## Tech stack
 
@@ -110,6 +114,10 @@ yet, 422 validation or idempotency mismatch. Interactive docs at `/docs` when ru
 - **Two queues, one analysis store.** Geometry runs once per file and pricing once per quote. The
   analysis key is **file SHA-256 + DFM version**: identical uploads skip analysis, a new DFM version
   never reuses stale results, and every quote records the version behind its warnings.
+- **DFM checks (dfm-v2).** Fits the 380 × 284 × 380 mm build volume (any 90° turn; error, no quote),
+  closed solid, one body (no floating parts), faces point outward, at least 1 mm thick (warnings). The
+  analysis lists every check run with its outcome, not just the failures, so the client can show "4/5
+  passed". Adding three checks is why the version went from dfm-v1 to dfm-v2: old results are re-run.
 - **Dead-letter queues.** After 3 failed tries a message moves to a DLQ instead of retrying forever.
   The SQS triggers report partial batch failures, so one bad message doesn't retry the whole batch.
 - **Quotes expire.** Each quote has `valid_until` (7 days), and after that it reads `expired`.

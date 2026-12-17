@@ -10,10 +10,10 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useFileStatus, useUploadFile, type UploadStage } from '../api/files';
 import { ApiError } from '../api/http';
 import { useCreateQuote, useQuote } from '../api/quotes';
-import { MATERIALS, MAX_QUANTITY, MIN_QUANTITY, type Material } from '../api/types';
+import { MATERIALS, MAX_QUANTITY, MIN_QUANTITY, type Material, type WarningCode } from '../api/types';
 import { DebugDrawer } from './DebugDrawer';
 import { SampleButtons } from './SampleButtons';
-import { DfmChecklist, ErrorMessage, MeasurementsPanel, QuoteResult } from './ResultPanels';
+import { DfmChecks, ErrorMessage, MeasurementsPanel, QuoteResult } from './ResultPanels';
 import { StatusSteps, type Progress } from './StatusSteps';
 
 interface PluginPanelProps {
@@ -26,11 +26,14 @@ interface PluginPanelProps {
   notifications: string;
   /** The picked file itself, so the CAD window can show it in 3D. */
   onFileChosen: (file: File | null) => void;
+  /** The failed DFM check shown in the 3D viewport ("Show in 3D"), owned by the CAD window. */
+  highlight: WarningCode | null;
+  onHighlight: (code: WarningCode | null) => void;
 }
 
 const messagesOf = (error: Error) => (error instanceof ApiError ? error.messages : [error.message]);
 
-export function PluginPanel({ token, identity, account, notifications, onFileChosen }: PluginPanelProps) {
+export function PluginPanel({ token, identity, account, notifications, onFileChosen, highlight, onHighlight }: PluginPanelProps) {
   const [stage, setStage] = useState<{ stage: UploadStage; percent?: number }>({ stage: 'registering' });
   const [fileId, setFileId] = useState<string | null>(null);
   const [material, setMaterial] = useState<Material>('PA12');
@@ -56,6 +59,7 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
     setQuoteId(null);
     upload.reset();
     createQuote.reset();
+    onHighlight(null);
     onFileChosen(picked);
     if (!picked) return;
     upload.mutate(
@@ -112,8 +116,8 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
 
       {analysis && (
         <>
+          <DfmChecks analysis={analysis} highlight={highlight} onHighlight={onHighlight} />
           <MeasurementsPanel analysis={analysis} />
-          <DfmChecklist warnings={analysis.warnings} />
 
           <div className="quote-form">
             <label className="field">

@@ -108,6 +108,7 @@ test('signed out: sample parts and your own STL open in the 3D viewer, with no A
   const cube = page.getByRole('img', { name: '3D preview of cube_10mm.stl' });
   await expect(cube).toHaveAttribute('data-state', 'ready');
   await expect(cube).toHaveAttribute('data-triangles', '12');
+  await expect(page.getByLabel('Dimensions')).toContainText('10.00 mm'); // measured in the browser, no API
 
   // Your own file: read in the browser, never uploaded.
   await page.getByLabel(/Open your own STL/).setInputFiles('../api/samples/open_box_10mm.stl');

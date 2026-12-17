@@ -1,7 +1,8 @@
 // Measurements, DFM checklist and quote panels, adapted from the console's PartAnalyzerPage.tsx.
 
-import type { ReactNode } from 'react';
-import type { Analysis, DfmWarning, QuoteResponse, Severity } from '../api/types';
+import { useState, type ReactNode } from 'react';
+import type { Analysis, CheckStatus, DfmCheck, DfmWarning, QuoteResponse, Severity, WarningCode } from '../api/types';
+import { HIGHLIGHT_HINT } from '../viewer/highlights';
 
 type Tone = 'neutral' | 'ok' | 'warn' | 'bad';
 const SEVERITY_TONE = { error: 'bad', warning: 'warn' } as const satisfies Record<Severity, Tone>;
@@ -43,6 +44,86 @@ export function MeasurementsPanel({ analysis }: { analysis: Analysis }) {
         <dt>Triangles</dt>
         <dd>{number(analysis.triangle_count)}</dd>
       </dl>
+    </section>
+  );
+}
+
+const STATUS_ICON = { passed: '✓', warning: '!', error: '✕' } as const satisfies Record<CheckStatus, string>;
+const STATUS_LABEL = { passed: 'Passed', warning: 'Warning', error: 'Error' } as const satisfies Record<CheckStatus, string>;
+
+function StatusIcon({ status }: { status: CheckStatus }) {
+  return (
+    <span className={`status-icon status-${status}`} role="img" aria-label={STATUS_LABEL[status]}>
+      {STATUS_ICON[status]}
+    </span>
+  );
+}
+
+const worst = (checks: DfmCheck[]): CheckStatus =>
+  checks.some((c) => c.status === 'error') ? 'error' : checks.some((c) => c.status === 'warning') ? 'warning' : 'passed';
+
+interface CheckRowProps {
+  check: DfmCheck;
+  message: string | undefined;
+  shown: boolean;
+  onShow: (code: WarningCode | null) => void;
+}
+
+function CheckRow({ check, message, shown, onShow }: CheckRowProps) {
+  const failed = check.status !== 'passed';
+  return (
+    <li className={`check check-${check.status}`}>
+      <div className="check-line">
+        <StatusIcon status={check.status} />
+        <span className="check-title">{check.title}</span>
+      </div>
+      {failed && (
+        <div className="check-detail">
+          {message && <p>{message}</p>}
+          <button type="button" className="chip-button" aria-pressed={shown} onClick={() => onShow(shown ? null : check.code)}>
+            {shown ? 'Hide in 3D' : 'Show in 3D'}
+          </button>
+          {shown && <p className="muted small">{HIGHLIGHT_HINT[check.code]}</p>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+interface DfmChecksProps {
+  analysis: Analysis;
+  /** The failed check shown in the 3D viewport, if any. */
+  highlight: WarningCode | null;
+  onHighlight: (code: WarningCode | null) => void;
+}
+
+/** Every DFM check that ran, passed or not (dfm-v2). Falls back to the warnings list for dfm-v1 results. */
+export function DfmChecks({ analysis, highlight, onHighlight }: DfmChecksProps) {
+  const [open, setOpen] = useState(true);
+  const checks = analysis.checks ?? [];
+  if (checks.length === 0) return <DfmChecklist warnings={analysis.warnings} />;
+
+  const passed = checks.filter((c) => c.status === 'passed').length;
+  const messages = new Map(analysis.warnings.map((w) => [w.code, w.message]));
+  return (
+    <section className="card dfm" aria-label="DFM checks">
+      <button type="button" className="dfm-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <StatusIcon status={worst(checks)} />
+        <span className="card-title">DFM checks</span>
+        <span className="dfm-count">
+          {passed}/{checks.length} passed
+        </span>
+        <span className="dfm-chevron" aria-hidden="true">
+          {open ? '▴' : '▾'}
+        </span>
+      </button>
+      {open && (
+        <ul className="checks">
+          {checks.map((c) => (
+            <CheckRow key={c.code} check={c} message={messages.get(c.code)} shown={highlight === c.code} onShow={onHighlight} />
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
