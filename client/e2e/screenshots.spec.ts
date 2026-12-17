@@ -1,4 +1,4 @@
-// Makes the README's images: docs/images/hero.png and docs/images/demo.gif. Run `npm run screenshots`
+// Makes the README images (docs/images/hero.png, demo.gif) and the link preview (client/public/og-image.png). Run `npm run screenshots`
 // (needs ffmpeg for the GIF). Local mode with the fake dev users, so no real name, email or address
 // ends up in a picture. Not part of `npm run test:e2e`.
 import { expect, test, type Page } from '@playwright/test';
@@ -24,6 +24,18 @@ test('hero screenshot: open box with its open edges shown in 3D', async ({ brows
   await page.mouse.move(640, 700); // no hover highlight on a button
   await page.waitForTimeout(800); // let the camera settle
   await page.screenshot({ path: `${IMAGES}hero.png` });
+  await page.close();
+});
+
+test('link preview: public/og-image.png, 1200 x 630 for og:image', async ({ browser }) => {
+  // The size LinkedIn, X and Slack expect (1.91:1). Served from the site root, see index.html.
+  const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
+  await page.goto('/');
+  await openSample(page, 'Open box 10 mm', '4/5 passed');
+  await page.locator('.check', { hasText: 'Closed solid' }).getByRole('button', { name: 'Show in 3D' }).click();
+  await page.mouse.move(600, 600);
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: fileURLToPath(new URL('../public/og-image.png', import.meta.url)) });
   await page.close();
 });
 

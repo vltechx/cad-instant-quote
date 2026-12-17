@@ -177,8 +177,8 @@ cad-instant-quote/
   app answers it for allowed origins only. Google OAuth client lives in an existing Google Cloud project.
 - Client hosted on Vercel (2026-12-11, Hobby plan, deployed with the Vercel CLI from `client/`, not
   connected to GitHub yet, so a push doesn't redeploy). `WEB_APP_ORIGIN` in api/.env holds its origins (comma-separated: Vercel URL + custom domain).
-  The public site address (https://cadquote.vipin.lambat.org) is in the README as the live demo (owner's
-  choice, 2026-12-17); still never commit the Vercel URL, the API URL or any other value from the .env files. Cognito remembers the last Google account:
+  The public site address (https://cadquote.vipin.lambat.org) is in the README as the live demo and in
+  client/index.html's og: link-preview tags (owner's choice, 2026-12-17); still never commit the Vercel URL, the API URL or any other value from the .env files. Cognito remembers the last Google account:
   the sign-in card's "Try another account" ends the Cognito session after an allowlist refusal. aws mode: caller = Cognito `sub` (one tenant per user, access tokens only); DEV_TOKENS
   ignored. Allowlist via a V1_0 pre-token-generation Lambda (`ALLOWED_EMAILS`). Client: `VITE_AUTH_MODE`
   dev|cognito, oidc-client-ts + react-oidc-context, tokens in sessionStorage

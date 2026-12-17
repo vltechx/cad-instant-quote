@@ -33,8 +33,8 @@ Pick a sample part, watch it upload and get analyzed, get a (fake) quote, then s
 
 ![Demo: the cube passes 5/5 DFM checks and is quoted at $25.30; the open box fails "closed solid", its open edges show in red, and an X section cut reveals the inside](docs/images/demo.gif)
 
-The images are made by a script, in local mode with fake users: `cd client && npm run screenshots`
-(needs ffmpeg).
+The images, and the link-preview image `client/public/og-image.png`, are made by a script, in local
+mode with fake users: `cd client && npm run screenshots` (needs ffmpeg).
 
 ## Tech stack
 
@@ -341,7 +341,7 @@ api/                 Python 3.12, FastAPI, Pydantic v2, boto3, trimesh
   docker/            DFM worker image with STEP support (not deployed by default)
 client/              Vite + React 19 + TypeScript + TanStack Query: the CAD plugin simulator
   src/viewer/        the 3D viewer: three.js scene, toolbars, geometry checks
-  e2e/               Playwright browser tests (and screenshots.spec.ts, which makes the README images)
+  e2e/               Playwright browser tests (and screenshots.spec.ts, which makes the README and link-preview images)
 docs/architecture.md the 9 steps, design rules with the "why", trade-offs, next steps
 docs/images/         README screenshot and demo GIF
 CLAUDE.md            the project brief and working rules used while building it
