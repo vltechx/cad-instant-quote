@@ -9,7 +9,7 @@ and 50 quotes a day.
 
 ![The CAD plugin simulator: an open box in the 3D viewport with its open edges in red, and the DFM checks panel showing 4/5 passed](docs/images/hero.png)
 
-An engineer clicks **Get quote** inside a CAD tool (SolidWorks, NX, Fusion, Onshape or similar) and,
+An engineer clicks **Get quote** inside a CAD tool and,
 within seconds, sees a price, a lead time and DFM (design for manufacturing) warnings, without
 leaving the CAD tool. This repo builds that flow end
 to end, the way a manufacturing marketplace might serve a CAD plugin. The part file goes straight
