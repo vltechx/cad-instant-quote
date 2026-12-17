@@ -186,8 +186,8 @@ cad-instant-quote/
   calls. In the plugin panel (signed in, or dev mode) a sample is uploaded like a picked file: DFM + quote.
   E2E tests in `signin.spec.ts` and `quote.spec.ts`.
 - DFM is dfm-v2 (2026-12-17): five checks in one catalogue (`DFM_CHECKS` in analysis.py), and
-  `Analysis.checks` lists each with passed/warning/error. Not deployed yet: the live API is still dfm-v1
-  (the client falls back to the warnings list when `checks` is empty).
+  `Analysis.checks` lists each with passed/warning/error. Deployed 2026-12-17 (API via `make deploy`,
+  client via Vercel CLI); files analyzed before that keep dfm-v1 results (client falls back to the warnings list).
 - Viewer (client/src/viewer/): `PartScene` (three.js, no React) with views, display modes, section
   plane, DFM highlights; `ViewerControls` (toolbars, section popover, dimensions bar); `geometry.ts`
   (volume, open edges, winding, bodies). "Show in 3D" state lives in App.tsx (`highlight`).
