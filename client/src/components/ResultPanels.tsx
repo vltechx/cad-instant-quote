@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import type { Analysis, CheckStatus, DfmCheck, DfmWarning, QuoteResponse, Severity, WarningCode } from '../api/types';
-import { HIGHLIGHT_HINT } from '../viewer/highlights';
+import { highlightHint } from '../viewer/highlights';
 
 type Tone = 'neutral' | 'ok' | 'warn' | 'bad';
 const SEVERITY_TONE = { error: 'bad', warning: 'warn' } as const satisfies Record<Severity, Tone>;
@@ -65,11 +65,12 @@ const worst = (checks: DfmCheck[]): CheckStatus =>
 interface CheckRowProps {
   check: DfmCheck;
   message: string | undefined;
+  hint: string;
   shown: boolean;
   onShow: (code: WarningCode | null) => void;
 }
 
-function CheckRow({ check, message, shown, onShow }: CheckRowProps) {
+function CheckRow({ check, message, hint, shown, onShow }: CheckRowProps) {
   const failed = check.status !== 'passed';
   return (
     <li className={`check check-${check.status}`}>
@@ -83,7 +84,7 @@ function CheckRow({ check, message, shown, onShow }: CheckRowProps) {
           <button type="button" className="chip-button" aria-pressed={shown} onClick={() => onShow(shown ? null : check.code)}>
             {shown ? 'Hide in 3D' : 'Show in 3D'}
           </button>
-          {shown && <p className="muted small">{HIGHLIGHT_HINT[check.code]}</p>}
+          {shown && <p className="muted small">{hint}</p>}
         </div>
       )}
     </li>
@@ -97,7 +98,7 @@ interface DfmChecksProps {
   onHighlight: (code: WarningCode | null) => void;
 }
 
-/** Every DFM check that ran, passed or not (dfm-v2). Falls back to the warnings list for dfm-v1 results. */
+/** Every DFM check that ran, passed or not (dfm-v2 on). Falls back to the warnings list for dfm-v1 results. */
 export function DfmChecks({ analysis, highlight, onHighlight }: DfmChecksProps) {
   const [open, setOpen] = useState(true);
   const checks = analysis.checks ?? [];
@@ -120,7 +121,14 @@ export function DfmChecks({ analysis, highlight, onHighlight }: DfmChecksProps) 
       {open && (
         <ul className="checks">
           {checks.map((c) => (
-            <CheckRow key={c.code} check={c} message={messages.get(c.code)} shown={highlight === c.code} onShow={onHighlight} />
+            <CheckRow
+              key={c.code}
+              check={c}
+              message={messages.get(c.code)}
+              hint={highlightHint(c.code, analysis.wall_thickness)}
+              shown={highlight === c.code}
+              onShow={onHighlight}
+            />
           ))}
         </ul>
       )}

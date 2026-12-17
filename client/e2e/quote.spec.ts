@@ -25,7 +25,7 @@ test('pick an STL file and get a quote', async ({ page }) => {
   // The button only appears once the file is uploaded and analyzed.
   const getQuote = page.getByRole('button', { name: 'Get quote' });
   await expect(getQuote).toBeEnabled({ timeout: 20_000 });
-  await expect(page.getByLabel('DFM checks')).toContainText('5/5 passed'); // every dfm-v2 check, all passed
+  await expect(page.getByLabel('DFM checks')).toContainText('5/5 passed'); // every DFM check, all passed
   await getQuote.click();
 
   await expect(page.locator('.total')).toHaveText('$25.30', { timeout: 20_000 });
@@ -62,6 +62,28 @@ test('a sample part button runs the same upload → DFM → quote flow', async (
   await expect(buildVolume).toHaveClass(/check-error/);
   await buildVolume.getByRole('button', { name: 'Show in 3D' }).click(); // a new file cleared the last highlight
   await expect(page.getByRole('img', { name: '3D preview of bar_400x20x20mm.stl' })).toHaveAttribute('data-highlight', 'EXCEEDS_BUILD_VOLUME');
+});
+
+test('wall thickness: the thin wall is painted red, the thick bracket passes', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Thin-wall bracket' }).click();
+  const thin = page.getByRole('img', { name: '3D preview of l_bracket_thin_wall.stl' });
+  await expect(thin).toHaveAttribute('data-state', 'ready');
+
+  // Measured on the server: a ray cast inward from every triangle finds the 0.6 mm wall.
+  const walls = page.locator('.check', { hasText: 'Walls at least 1 mm thick' });
+  await expect(walls).toHaveClass(/check-warning/, { timeout: 20_000 });
+  await expect(page.getByLabel('DFM checks')).toContainText('4/5 passed');
+  await expect(walls).toContainText('thinnest 0.6 mm');
+  await walls.getByRole('button', { name: 'Show in 3D' }).click();
+  await expect(thin).toHaveAttribute('data-highlight', 'THIN_WALLS');
+  await expect(thin).toHaveAttribute('data-thin-triangles', /^[1-9]\d*$/); // the map lined up with the file
+  await expect(walls).toContainText('Walls under 1 mm show in red.');
+  await expect(page.getByRole('button', { name: 'Get quote' })).toBeEnabled(); // a warning: still quoted
+
+  await page.getByRole('button', { name: 'Thick-wall bracket' }).click();
+  await expect(page.getByLabel('DFM checks')).toContainText('5/5 passed', { timeout: 20_000 });
+  await expect(page.getByRole('img', { name: '3D preview of l_bracket_thick_wall.stl' })).toHaveAttribute('data-thin-triangles', '0');
 });
 
 test('viewer tools: standard views, display modes and a section plane', async ({ page }) => {

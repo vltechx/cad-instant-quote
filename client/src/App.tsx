@@ -4,13 +4,13 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { useAuth } from 'react-oidc-context';
 import { useQuoteNotifications } from './api/notifications';
-import type { WarningCode } from './api/types';
 import { DEV_USERS, setToken } from './api/session';
 import { cognitoLogoutUrl, type CognitoSettings } from './auth/config';
 import { AccountBar, displayName, SignInCard } from './auth/SignIn';
 import { useResumeSession } from './auth/useResumeSession';
 import { PanelHeader, PluginPanel } from './components/PluginPanel';
 import { PreviewCard } from './components/PreviewCard';
+import type { Highlight } from './viewer/highlights';
 
 // three.js is ~150 KB gzipped: load the viewer only when a part is opened, not for the sign-in screen.
 const PartViewer = lazy(() => import('./components/PartViewer'));
@@ -20,7 +20,7 @@ const isStl = (file: File) => file.name.toLowerCase().endsWith('.stl');
 interface ViewportProps {
   file: File | null;
   /** A failed DFM check to show in 3D (from the plugin panel's "Show in 3D"). */
-  highlight?: WarningCode | null;
+  highlight?: Highlight | null;
 }
 
 function Viewport({ file, highlight = null }: ViewportProps) {
@@ -64,7 +64,7 @@ function CadWindow({ file, highlight, children }: ViewportProps & { children: Re
 export function DevApp() {
   const [token, setTokenState] = useState(DEV_USERS[0]!.token);
   const [file, setFile] = useState<File | null>(null);
-  const [highlight, setHighlight] = useState<WarningCode | null>(null);
+  const [highlight, setHighlight] = useState<Highlight | null>(null);
   const notifications = useQuoteNotifications(token);
 
   function changeToken(next: string) {
@@ -108,7 +108,7 @@ export function CognitoApp({ settings }: { settings: CognitoSettings }) {
   useResumeSession();
   const [file, setFile] = useState<File | null>(null);
   const [previewFile, setPreviewFile] = useState<File | null>(null); // signed out: view only, never uploaded
-  const [highlight, setHighlight] = useState<WarningCode | null>(null);
+  const [highlight, setHighlight] = useState<Highlight | null>(null);
   const token = auth.isAuthenticated ? (auth.user?.access_token ?? null) : null;
   // Set during render, not in an effect: the panel's queries start in its own effects, which run
   // before this component's, and they must already send the new token. Idempotent, so safe to repeat.

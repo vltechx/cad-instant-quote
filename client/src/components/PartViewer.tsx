@@ -6,7 +6,7 @@
 // this component keeps the tool state (view, display, section) and draws the floating controls.
 
 import { useEffect, useRef, useState } from 'react';
-import type { WarningCode } from '../api/types';
+import type { Highlight } from '../viewer/highlights';
 import { PartScene, type DisplayMode, type PartInfo, type Section, type ViewName } from '../viewer/PartScene';
 import { DimensionsBar, NavToolbar, SectionPanel, ViewBar } from '../viewer/ViewerControls';
 
@@ -15,7 +15,7 @@ type ViewerState = 'loading' | 'ready' | 'error';
 interface PartViewerProps {
   file: File;
   /** A failed DFM check to show in 3D, chosen in the plugin panel. */
-  highlight?: WarningCode | null;
+  highlight?: Highlight | null;
 }
 
 export default function PartViewer({ file, highlight = null }: PartViewerProps) {
@@ -61,7 +61,11 @@ export default function PartViewer({ file, highlight = null }: PartViewerProps) 
   // Tool state → scene. Each also runs once the part has loaded (info changes), for the new scene.
   useEffect(() => scene.current?.setDisplay(display), [display, info]);
   useEffect(() => scene.current?.setSection(section), [section, info]);
-  useEffect(() => void scene.current?.setHighlight(highlight), [highlight, info]);
+  const [thinTriangles, setThinTriangles] = useState(0);
+  useEffect(() => {
+    scene.current?.setHighlight(highlight);
+    setThinTriangles(scene.current?.thinTriangles ?? 0);
+  }, [highlight, info]);
 
   function changeView(next: ViewName) {
     setView(next);
@@ -81,7 +85,8 @@ export default function PartViewer({ file, highlight = null }: PartViewerProps) 
         data-view={view}
         data-display={display}
         data-section={section?.axis ?? 'off'}
-        data-highlight={highlight ?? 'none'}
+        data-highlight={highlight?.code ?? 'none'}
+        data-thin-triangles={thinTriangles}
         data-open-edges={info?.openEdges ?? 0}
         data-bodies={info?.bodies ?? 0}
       />
@@ -99,7 +104,7 @@ export default function PartViewer({ file, highlight = null }: PartViewerProps) 
             onToggleSection={() => setSectionOpen((open) => !open)}
           />
           {sectionOpen && <SectionPanel section={section} size={info.size} onChange={setSection} />}
-          <DimensionsBar info={info} markThinnest={highlight === 'TOO_THIN'} />
+          <DimensionsBar info={info} markThinnest={highlight?.code === 'TOO_THIN'} />
         </>
       )}
     </div>

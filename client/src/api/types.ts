@@ -4,7 +4,14 @@
 export type Material = 'PA12' | 'RESIN';
 export type Process = 'SLS' | 'SLA';
 export type Severity = 'error' | 'warning';
-export type WarningCode = 'EXCEEDS_BUILD_VOLUME' | 'NOT_WATERTIGHT' | 'FLOATING_PARTS' | 'INCONSISTENT_NORMALS' | 'TOO_THIN';
+/** TOO_THIN is dfm-v2's bounding-box check; dfm-v3 replaced it with THIN_WALLS (old results still have it). */
+export type WarningCode =
+  | 'EXCEEDS_BUILD_VOLUME'
+  | 'NOT_WATERTIGHT'
+  | 'FLOATING_PARTS'
+  | 'INCONSISTENT_NORMALS'
+  | 'THIN_WALLS'
+  | 'TOO_THIN';
 export type CheckStatus = 'passed' | 'warning' | 'error';
 export type FileStatus = 'awaiting_upload' | 'uploaded' | 'analyzing' | 'analyzed' | 'failed';
 export type QuoteStatus = 'processing' | 'ready' | 'failed' | 'expired';
@@ -31,6 +38,22 @@ export interface DfmCheck {
   status: CheckStatus;
 }
 
+/** Wall thickness per triangle, from a ray cast inward from each one (dfm-v3). */
+export interface WallThickness {
+  min_mm: number | null;
+  threshold_mm: number;
+  max_measured_mm: number;
+  step_mm: number;
+  thin_triangles: number;
+  skipped_triangles: number;
+  /** False when some faces point inward: their rays went the wrong way. */
+  reliable: boolean;
+  /** Only a sample of a huge mesh's triangles was measured. */
+  sampled: boolean;
+  /** Base64, one byte per triangle in file order: value × step_mm; 254 thick, 255 not measured. Null if not kept. */
+  values: string | null;
+}
+
 export interface Analysis {
   volume_mm3: number;
   surface_area_mm2: number;
@@ -42,6 +65,8 @@ export interface Analysis {
   hole_count?: number | null;
   /** Every check run, in display order. Missing or empty for analyses made under dfm-v1. */
   checks?: DfmCheck[];
+  /** dfm-v3 on. */
+  wall_thickness?: WallThickness | null;
 }
 
 /** 201 from POST /v1/files. */

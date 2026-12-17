@@ -10,7 +10,8 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useFileStatus, useUploadFile, type UploadStage } from '../api/files';
 import { ApiError } from '../api/http';
 import { useCreateQuote, useQuote } from '../api/quotes';
-import { MATERIALS, MAX_QUANTITY, MIN_QUANTITY, type Material, type WarningCode } from '../api/types';
+import { MATERIALS, MAX_QUANTITY, MIN_QUANTITY, type Material } from '../api/types';
+import type { Highlight } from '../viewer/highlights';
 import { DebugDrawer } from './DebugDrawer';
 import { SampleButtons } from './SampleButtons';
 import { DfmChecks, ErrorMessage, MeasurementsPanel, QuoteResult } from './ResultPanels';
@@ -27,8 +28,8 @@ interface PluginPanelProps {
   /** The picked file itself, so the CAD window can show it in 3D. */
   onFileChosen: (file: File | null) => void;
   /** The failed DFM check shown in the 3D viewport ("Show in 3D"), owned by the CAD window. */
-  highlight: WarningCode | null;
-  onHighlight: (code: WarningCode | null) => void;
+  highlight: Highlight | null;
+  onHighlight: (highlight: Highlight | null) => void;
 }
 
 /** The panel's title, signed in or out. Says up front that every price here is fake. */
@@ -128,7 +129,11 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
 
       {analysis && (
         <>
-          <DfmChecks analysis={analysis} highlight={highlight} onHighlight={onHighlight} />
+          <DfmChecks
+            analysis={analysis}
+            highlight={highlight?.code ?? null}
+            onHighlight={(code) => onHighlight(code && { code, wallThickness: analysis.wall_thickness })}
+          />
           <MeasurementsPanel analysis={analysis} />
 
           <div className="quote-form">

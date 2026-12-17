@@ -9,6 +9,8 @@ const SAMPLES = [
   { file: 'cube_10mm.stl', label: 'Cube 10 mm' },
   { file: 'open_box_10mm.stl', label: 'Open box 10 mm' },
   { file: 'bar_400x20x20mm.stl', label: 'Bar 400 × 20 × 20 mm' },
+  { file: 'l_bracket_thin_wall.stl', label: 'Thin-wall bracket' },
+  { file: 'l_bracket_thick_wall.stl', label: 'Thick-wall bracket' },
 ] as const;
 
 async function fetchSample(name: string): Promise<File> {

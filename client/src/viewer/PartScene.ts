@@ -10,8 +10,9 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-import type { WarningCode } from '../api/types';
+import type { WallThickness } from '../api/types';
 import { axesBeside, buildVolumeFor, gridFor, placeOnFloor, topology, type Size3, type Topology } from './geometry';
+import { decodeThickness, type Highlight } from './highlights';
 
 export type ViewName = 'iso' | 'front' | 'top' | 'right';
 export type DisplayMode = 'edges' | 'shaded' | 'wireframe' | 'xray';
@@ -48,6 +49,7 @@ const COLOR = {
   edges: 0x1b2027,
   openEdge: 0xff5c5c,
   loose: 0xe0a43a,
+  thinWall: 0xff3b3b,
   buildVolume: 0xe0a43a,
   section: 0x3d8bfd,
 };
@@ -166,10 +168,14 @@ export class PartScene {
     this.render();
   }
 
+  /** Triangles painted red by the last THIN_WALLS highlight (0 otherwise). */
+  thinTriangles = 0;
+
   /** Show where a DFM check failed. Returns false if this check has nothing to show in 3D. */
-  setHighlight(code: WarningCode | null): boolean {
+  setHighlight(highlight: Highlight | null): boolean {
     this.clearHighlight();
     const part = this.part;
+    const code = highlight?.code;
     if (!part || !code) return this.done(false);
     if (code === 'NOT_WATERTIGHT' && part.topology.openEdges.length > 0) {
       this.highlight = this.fatSegments(part.topology.openEdges, COLOR.openEdge, 4);
@@ -177,6 +183,8 @@ export class PartScene {
       this.highlight = this.buildVolumeBox(part.box);
     } else if (code === 'FLOATING_PARTS' && part.topology.bodyCount > 1) {
       this.tintLooseBodies(part);
+    } else if (code === 'THIN_WALLS') {
+      return this.done(this.tintThinWalls(part, highlight.wallThickness));
     } else if (code === 'INCONSISTENT_NORMALS' || code === 'TOO_THIN') {
       // Flipped faces already show in the inside colour (orange); the thin side is marked under the viewport.
       return this.done(true);
@@ -292,13 +300,34 @@ export class PartScene {
   /** Colour every triangle of the smaller bodies amber; the main body keeps its colour. */
   private tintLooseBodies(part: LoadedPart): void {
     const { bodyOfTriangle, mainBody } = part.topology;
-    const colors = new Float32Array(bodyOfTriangle.length * 9);
-    const main = new THREE.Color(COLOR.part);
-    const loose = new THREE.Color(COLOR.loose);
-    bodyOfTriangle.forEach((body, t) => {
-      const color = body === mainBody ? main : loose;
+    this.tintTriangles(part, (t) => bodyOfTriangle[t] === mainBody, COLOR.loose);
+  }
+
+  /**
+   * Colour the triangles thinner than the threshold red, from the API's map: one byte per triangle, in
+   * the file's order, which is also the order STLLoader reads them in. A map for another file (wrong
+   * length) or no map at all paints nothing.
+   */
+  private tintThinWalls(part: LoadedPart, walls: WallThickness | null | undefined): boolean {
+    if (!walls?.values) return false;
+    const values = decodeThickness(walls.values);
+    if (values.length !== part.topology.bodyOfTriangle.length) return false;
+    const limit = walls.threshold_mm / walls.step_mm; // 254 (thick) and 255 (not measured) are above it
+    this.thinTriangles = values.reduce((n, v) => n + (v < limit ? 1 : 0), 0);
+    this.tintTriangles(part, (t) => (values[t] ?? 255) >= limit, COLOR.thinWall);
+    return true;
+  }
+
+  /** Per-triangle colours: `plain(t)` keeps the part colour, every other triangle gets `marked`. */
+  private tintTriangles(part: LoadedPart, plain: (triangle: number) => boolean, marked: number): void {
+    const count = part.topology.bodyOfTriangle.length;
+    const colors = new Float32Array(count * 9);
+    const normal = new THREE.Color(COLOR.part);
+    const highlight = new THREE.Color(marked);
+    for (let t = 0; t < count; t++) {
+      const color = plain(t) ? normal : highlight;
       for (let corner = 0; corner < 3; corner++) color.toArray(colors, t * 9 + corner * 3);
-    });
+    }
     part.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     this.outside.color.set(0xffffff); // vertex colours multiply the material colour
     this.outside.vertexColors = true;
@@ -306,6 +335,7 @@ export class PartScene {
   }
 
   private clearHighlight(refit = true): void {
+    this.thinTriangles = 0;
     if (this.outside.vertexColors) {
       this.outside.vertexColors = false;
       this.outside.color.set(COLOR.part);
