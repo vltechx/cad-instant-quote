@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from app.config import DFM_VERSION
 from app.models import Analysis
 from app.queues import AnalyzeFileMessage, InMemoryQueue
 from app.services import Services
@@ -42,7 +43,7 @@ def test_worker_analyzes_cube(api: Api) -> None:
 
     body = api.get_file(file_id).json()
     assert body["status"] == "analyzed"
-    assert body["dfm_version"] == "dfm-v2"
+    assert body["dfm_version"] == "dfm-v3"
     assert len(body["sha256"]) == 64
     assert body["analysis"]["volume_mm3"] == 1000.0
     assert body["analysis"]["warnings"] == []
@@ -95,13 +96,13 @@ def test_new_dfm_version_does_not_reuse_old_results(
     first = api.upload_sample("cube_10mm.stl")
     api.process()
 
-    monkeypatch.setattr(dfm_worker, "DFM_VERSION", "dfm-v3")
+    monkeypatch.setattr(dfm_worker, "DFM_VERSION", DFM_VERSION + "-next")
     second = api.upload_sample("cube_10mm.stl")
     api.process()
 
     assert len(analyze_calls) == 2
-    assert api.get_file(first).json()["dfm_version"] == "dfm-v2"
-    assert api.get_file(second).json()["dfm_version"] == "dfm-v3"
+    assert api.get_file(first).json()["dfm_version"] == DFM_VERSION
+    assert api.get_file(second).json()["dfm_version"] == DFM_VERSION + "-next"
 
 
 def test_duplicate_queue_message_is_ignored(api: Api, services: Services, analyze_calls: list[str]) -> None:

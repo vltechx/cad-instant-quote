@@ -30,7 +30,7 @@ def test_plate_measurements_and_holes() -> None:
     assert [(c.code, c.status) for c in analysis.checks] == [
         ("EXCEEDS_BUILD_VOLUME", "passed"),
         ("FLOATING_PARTS", "passed"),
-        ("TOO_THIN", "passed"),
+        ("THIN_WALLS", "passed"),
     ]
 
 

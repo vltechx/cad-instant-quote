@@ -7,7 +7,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Material = Literal["PA12", "RESIN"]
 Severity = Literal["error", "warning"]
-WarningCode = Literal["EXCEEDS_BUILD_VOLUME", "NOT_WATERTIGHT", "FLOATING_PARTS", "INCONSISTENT_NORMALS", "TOO_THIN"]
+# TOO_THIN (bounding box under 1 mm) was dfm-v2; dfm-v3 replaced it with THIN_WALLS. Kept so stored v2 results parse.
+WarningCode = Literal[
+    "EXCEEDS_BUILD_VOLUME", "NOT_WATERTIGHT", "FLOATING_PARTS", "INCONSISTENT_NORMALS", "THIN_WALLS", "TOO_THIN"
+]
 CheckStatus = Literal["passed", "warning", "error"]
 
 # Exactly three numbers: [x, y, z] in millimetres.
@@ -51,6 +54,26 @@ class DfmCheck(BaseModel):
     status: CheckStatus = Field(description='"passed", or the severity of the warning it raised.')
 
 
+class WallThickness(BaseModel):
+    """Wall thickness per triangle, from a ray cast inward from each one (dfm-v3)."""
+
+    min_mm: float | None = Field(description="Thinnest wall found, in mm. Null if nothing was measured.", examples=[0.6])
+    threshold_mm: float = Field(description="Walls thinner than this are flagged.", examples=[1.0])
+    max_measured_mm: float = Field(description="Rays stop here; anything thicker counts as thick.", examples=[10.0])
+    step_mm: float = Field(description="Resolution of `values`: each byte × step_mm.", examples=[0.05])
+    thin_triangles: int = Field(ge=0, description="Triangles thinner than the threshold.", examples=[24])
+    skipped_triangles: int = Field(ge=0, description="Zero-area triangles: no normal, so not measured.", examples=[0])
+    reliable: bool = Field(description="False when some faces point inward: their rays go the wrong way.")
+    sampled: bool = Field(default=False, description="True when only a sample of a huge mesh's triangles was measured.")
+    values: str | None = Field(
+        default=None,
+        description=(
+            "Base64, one byte per triangle in file order: 0-200 = value × step_mm, 254 = thick (or no wall found), "
+            "255 = not measured. Null for STEP files and for meshes too big to store."
+        ),
+    )
+
+
 class Quote(BaseModel):
     """A FAKE price for printing the part. Invented rates, for learning only."""
 
@@ -81,6 +104,8 @@ class Analysis(BaseModel):
     hole_count: int | None = Field(default=None, description="Round through/blind holes. STEP only; null for STL.")
     # Added in dfm-v2: every check that ran, passed or not. Empty in analyses stored under dfm-v1.
     checks: list[DfmCheck] = Field(default_factory=list, description="Every DFM check run, in display order.")
+    # Added in dfm-v3. Null in older analyses.
+    wall_thickness: WallThickness | None = Field(default=None, description="Thickness map for the THIN_WALLS check.")
 
 
 # ---------------------------------------------------------------------------------------------

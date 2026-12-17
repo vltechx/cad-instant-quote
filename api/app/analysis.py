@@ -2,18 +2,19 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from io import BytesIO
 
 import numpy as np
 import trimesh
 
-from app.models import Analysis, BoundingBox, DfmCheck, DfmWarning, WarningCode
+from app import thickness
+from app.models import Analysis, BoundingBox, DfmCheck, DfmWarning, WallThickness, WarningCode
 
 # STL files have no units. We assume millimetres, the usual convention for 3D printing.
 
 BUILD_VOLUME_MM: tuple[float, float, float] = (380.0, 284.0, 380.0)
 FIT_TOLERANCE_MM = 1e-6  # ignore floating-point noise when a part exactly touches the limit
-MIN_SIZE_MM = 1.0  # thinner than this in every direction is hard to print reliably (SLS/SLA walls ~0.8 mm)
 
 
 class InvalidMeshError(ValueError):
@@ -21,13 +22,22 @@ class InvalidMeshError(ValueError):
 
 
 def load_mesh(data: bytes) -> trimesh.Trimesh:
-    """Parse STL bytes (ASCII or binary) into a mesh, or raise InvalidMeshError."""
+    """Parse STL bytes (ASCII or binary) into a mesh, or raise InvalidMeshError.
+
+    Face i stays triangle i of the file: the wall-thickness map is one value per triangle, and the
+    browser's viewer reads the same file in the same order. trimesh's default processing could drop
+    faces, so we skip it and only merge duplicate vertices (that renumbers vertices, not faces), which
+    the watertight, winding and body checks need.
+    """
     try:
-        mesh = trimesh.load(BytesIO(data), file_type="stl", force="mesh")
+        mesh = trimesh.load(BytesIO(data), file_type="stl", force="mesh", process=False)
     except Exception as exc:  # trimesh raises many different error types for bad input
         raise InvalidMeshError("Could not read the file as STL.") from exc
     if not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0:
         raise InvalidMeshError("The STL file contains no triangles.")
+    if not np.isfinite(mesh.vertices).all():
+        raise InvalidMeshError("The STL file has invalid (NaN or infinite) coordinates.")
+    mesh.merge_vertices()
     return mesh
 
 
@@ -128,15 +138,59 @@ def check_normals(mesh: trimesh.Trimesh) -> DfmWarning | None:
     )
 
 
-def check_min_size(mesh: trimesh.Trimesh) -> DfmWarning | None:
-    thinnest = float(min(mesh.extents))
-    if thinnest >= MIN_SIZE_MM - FIT_TOLERANCE_MM:
-        return None
-    return DfmWarning(
-        code="TOO_THIN",
-        severity="warning",
-        message=f"The part is only {thinnest:g} mm thick at most. Under {MIN_SIZE_MM:g} mm it may break or not form.",
+def wall_thickness(mesh: trimesh.Trimesh) -> WallThickness:
+    """Cast a ray inward from every triangle (app/thickness.py) and summarise the result."""
+    measured = thickness.measure(mesh)
+    values = measured.thickness
+    found = values[np.isfinite(values)]
+    return WallThickness(
+        min_mm=round(float(found.min()), 3) if len(found) else None,
+        threshold_mm=thickness.MIN_WALL_MM,
+        max_measured_mm=thickness.MAX_MEASURED_MM,
+        step_mm=thickness.STEP_MM,
+        thin_triangles=int((found < thickness.MIN_WALL_MM - FIT_TOLERANCE_MM).sum()),
+        skipped_triangles=measured.skipped,
+        reliable=measured.reliable,
+        sampled=measured.sampled,
+        values=thickness.encode(values) if len(values) <= thickness.MAP_MAX_TRIANGLES else None,
     )
+
+
+class Part:
+    """A mesh plus results more than one check (or the analysis) needs, each computed once on first use."""
+
+    def __init__(self, mesh: trimesh.Trimesh) -> None:
+        self.mesh = mesh
+
+    @cached_property
+    def wall_thickness(self) -> WallThickness:
+        return wall_thickness(self.mesh)
+
+
+def check_wall_thickness(part: Part) -> DfmWarning | None:
+    walls = part.wall_thickness
+    limit = f"{walls.threshold_mm:g} mm"
+    thinnest = f" (thinnest {walls.min_mm:g} mm)" if walls.thin_triangles and walls.min_mm is not None else ""
+    sample = " Measured on a sample of the triangles: the mesh is very large." if walls.sampled else ""
+    if not walls.reliable:
+        found = f" It found walls under {limit}{thinnest}." if walls.thin_triangles else ""
+        message = (
+            "Wall thickness can't be measured reliably because some faces point inward; fix the normals first."
+            + found
+        )
+    elif walls.thin_triangles:
+        message = f"Some walls are thinner than {limit}{thinnest}. They may break or not form."
+    else:
+        return None
+    return DfmWarning(code="THIN_WALLS", severity="warning", message=message + sample)
+
+
+MeshCheck = Callable[[trimesh.Trimesh], DfmWarning | None]
+
+
+def _on_mesh(check: MeshCheck) -> Callable[[Part], DfmWarning | None]:
+    """Most checks only need the mesh."""
+    return lambda part: check(part.mesh)
 
 
 @dataclass(frozen=True)
@@ -145,26 +199,29 @@ class CheckSpec:
 
     code: WarningCode
     title: str
-    run: Callable[[trimesh.Trimesh], DfmWarning | None]
+    run: Callable[[Part], DfmWarning | None]
 
 
 # Every check of the current DFM version, in display order. Changing this list means a new DFM_VERSION.
-BUILD_VOLUME = CheckSpec("EXCEEDS_BUILD_VOLUME", "Fits the build volume", check_build_volume)
-WATERTIGHT = CheckSpec("NOT_WATERTIGHT", "Closed solid (watertight)", check_watertight)
-SINGLE_BODY = CheckSpec("FLOATING_PARTS", "One body, no floating parts", check_single_body)
-NORMALS = CheckSpec("INCONSISTENT_NORMALS", "Faces point outward", check_normals)
-MIN_SIZE = CheckSpec("TOO_THIN", f"At least {MIN_SIZE_MM:g} mm thick", check_min_size)
-DFM_CHECKS: tuple[CheckSpec, ...] = (BUILD_VOLUME, WATERTIGHT, SINGLE_BODY, NORMALS, MIN_SIZE)
+BUILD_VOLUME = CheckSpec("EXCEEDS_BUILD_VOLUME", "Fits the build volume", _on_mesh(check_build_volume))
+WATERTIGHT = CheckSpec("NOT_WATERTIGHT", "Closed solid (watertight)", _on_mesh(check_watertight))
+SINGLE_BODY = CheckSpec("FLOATING_PARTS", "One body, no floating parts", _on_mesh(check_single_body))
+NORMALS = CheckSpec("INCONSISTENT_NORMALS", "Faces point outward", _on_mesh(check_normals))
+WALL_THICKNESS = CheckSpec(
+    "THIN_WALLS", f"Walls at least {thickness.MIN_WALL_MM:g} mm thick", check_wall_thickness
+)
+DFM_CHECKS: tuple[CheckSpec, ...] = (BUILD_VOLUME, WATERTIGHT, SINGLE_BODY, NORMALS, WALL_THICKNESS)
 
 
 def run_checks(
-    mesh: trimesh.Trimesh, specs: Sequence[CheckSpec] = DFM_CHECKS
+    part: Part | trimesh.Trimesh, specs: Sequence[CheckSpec] = DFM_CHECKS
 ) -> tuple[list[DfmCheck], list[DfmWarning]]:
     """Run each check; return every check with its outcome, and the warnings of the ones that failed."""
+    part = part if isinstance(part, Part) else Part(part)
     checks: list[DfmCheck] = []
     warnings: list[DfmWarning] = []
     for spec in specs:
-        warning = spec.run(mesh)
+        warning = spec.run(part)
         checks.append(DfmCheck(code=spec.code, title=spec.title, status=warning.severity if warning else "passed"))
         if warning:
             warnings.append(warning)
@@ -184,7 +241,11 @@ def has_errors(warnings: list[DfmWarning]) -> bool:
 def analyze_mesh(mesh: trimesh.Trimesh) -> Analysis:
     """Measure a mesh. Volume is only meaningful when the mesh is watertight."""
     low, high = mesh.bounds
-    checks, warnings = run_checks(mesh)
+    part = Part(mesh)
+    # Rays first, while only the mesh is in memory: the other checks fill trimesh's caches (edges,
+    # adjacency), and a 1M-triangle file has to fit in the DFM worker's 1024 MB.
+    part.wall_thickness
+    checks, warnings = run_checks(part)
     return Analysis(
         volume_mm3=round(float(abs(mesh.volume)), 3),
         surface_area_mm2=round(float(mesh.area), 3),
@@ -193,6 +254,7 @@ def analyze_mesh(mesh: trimesh.Trimesh) -> Analysis:
         triangle_count=int(len(mesh.faces)),
         warnings=warnings,
         checks=checks,
+        wall_thickness=part.wall_thickness,
     )
 
 

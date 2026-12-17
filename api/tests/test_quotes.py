@@ -57,7 +57,7 @@ def test_quote_returns_202_then_ready(api: Api) -> None:
     assert quote["unit_price_usd"] == 0.30
     assert quote["lead_time_days"] == 5
     assert quote["warnings"] == []
-    assert quote["dfm_version"] == "dfm-v2"
+    assert quote["dfm_version"] == "dfm-v3"
     assert quote["is_fake"] is True and "FAKE" in quote["disclaimer"]
     valid_until = datetime.fromisoformat(quote["valid_until"])
     assert timedelta(days=6, hours=23) < valid_until - utcnow() <= timedelta(days=7)

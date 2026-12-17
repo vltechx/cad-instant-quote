@@ -165,7 +165,7 @@ def test_dynamodb_analysis_store_round_trip(aws: Settings) -> None:
     analyses.put("abc", "dfm-v1", analysis)
 
     assert analyses.get("abc", "dfm-v1") == analysis
-    assert analyses.get("abc", "dfm-v2") is None
+    assert analyses.get("abc", "dfm-v3") is None
 
 
 def test_quote_records_get_a_ttl(aws: Settings) -> None:

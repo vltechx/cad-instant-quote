@@ -9,7 +9,7 @@ import trimesh
 from app.analysis import (
     BUILD_VOLUME,
     DFM_CHECKS,
-    MIN_SIZE,
+    WALL_THICKNESS,
     InvalidMeshError,
     analyze_mesh,
     analyze_stl,
@@ -110,7 +110,7 @@ def test_unreadable_or_empty_files_raise(data: bytes) -> None:
         load_mesh(data)
 
 
-# --- dfm-v2: every check is listed with its outcome, and three more checks ---
+# --- dfm-v2 on: every check is listed with its outcome (dfm-v3 swapped TOO_THIN for THIN_WALLS) ---
 
 
 def _statuses(analysis: Analysis) -> dict[str, str]:
@@ -164,15 +164,15 @@ def test_a_flipped_triangle_is_inconsistent_normals() -> None:
 def test_thin_parts_get_a_warning(thickness: float, status: str) -> None:
     result = analyze_stl(_stl_roundtrip(make_box(10, 10, thickness)))
 
-    assert _statuses(result)["TOO_THIN"] == status
+    assert _statuses(result)["THIN_WALLS"] == status
     assert has_errors(result.warnings) is False  # thin is a warning: it can still be quoted
 
 
 def test_check_status_matches_the_warning_severity() -> None:
-    checks, warnings = run_checks(make_box(400, 20, 0.5), [BUILD_VOLUME, MIN_SIZE])
+    checks, warnings = run_checks(make_box(400, 20, 0.5), [BUILD_VOLUME, WALL_THICKNESS])
 
-    assert [(c.code, c.status) for c in checks] == [("EXCEEDS_BUILD_VOLUME", "error"), ("TOO_THIN", "warning")]
-    assert [w.code for w in warnings] == ["EXCEEDS_BUILD_VOLUME", "TOO_THIN"]
+    assert [(c.code, c.status) for c in checks] == [("EXCEEDS_BUILD_VOLUME", "error"), ("THIN_WALLS", "warning")]
+    assert [w.code for w in warnings] == ["EXCEEDS_BUILD_VOLUME", "THIN_WALLS"]
 
 
 def test_analysis_runs_without_scipy_like_on_lambda(sample_bytes: SampleBytes) -> None:
@@ -190,7 +190,7 @@ class Block:
             raise ModuleNotFoundError(name)
 sys.meta_path.insert(0, Block())
 from app.analysis import analyze_stl
-for name in ("cube_10mm.stl", "open_box_10mm.stl"):
+for name in ("cube_10mm.stl", "open_box_10mm.stl", "l_bracket_thin_wall.stl"):
     analysis = analyze_stl(open(f"samples/{name}", "rb").read())
     print(name, [c.status for c in analysis.checks])
 """
@@ -199,6 +199,7 @@ for name in ("cube_10mm.stl", "open_box_10mm.stl"):
 
     assert result.returncode == 0, result.stderr
     assert "cube_10mm.stl ['passed', 'passed', 'passed', 'passed', 'passed']" in result.stdout
+    assert "l_bracket_thin_wall.stl ['passed', 'passed', 'passed', 'passed', 'warning']" in result.stdout  # rays too
 
 
 @pytest.mark.parametrize("pieces", [1, 2, 3])

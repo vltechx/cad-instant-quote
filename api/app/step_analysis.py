@@ -3,7 +3,8 @@
 STEP holds an exact B-Rep (faces on real surfaces), not triangles, so:
 - volume and area come from the exact geometry (step_analyzer.py, copied from test-gen-agent);
 - holes are found from cylindrical faces (STL can't tell you that);
-- the size checks (build volume, one body, thickness) reuse analysis.py on a tessellated copy;
+- the size checks (build volume, one body, wall thickness) reuse analysis.py on a tessellated copy
+  (no thickness map is kept: the browser has no STEP preview to paint it on);
 - no watertight or normals check: a B-Rep *solid* is closed and oriented by definition. A file with
   no solid is rejected.
 
@@ -15,12 +16,12 @@ from pathlib import Path
 
 from build123d import export_stl
 
-from app.analysis import BUILD_VOLUME, MIN_SIZE, SINGLE_BODY, InvalidMeshError, load_mesh, run_checks
+from app.analysis import BUILD_VOLUME, SINGLE_BODY, WALL_THICKNESS, InvalidMeshError, Part, load_mesh, run_checks
 from app.models import Analysis, BoundingBox
 from app.step_analyzer import StepFileError, analyze_shape, load_step
 
 TESSELLATION_TOLERANCE_MM = 0.05  # max distance between the triangles and the true surface
-STEP_CHECKS = (BUILD_VOLUME, SINGLE_BODY, MIN_SIZE)
+STEP_CHECKS = (BUILD_VOLUME, SINGLE_BODY, WALL_THICKNESS)
 
 
 def _rounded(values: list[float]) -> list[float]:
@@ -42,7 +43,8 @@ def analyze_step_bytes(data: bytes) -> Analysis:
         mesh = load_mesh(stl_path.read_bytes())
 
     low, high = mesh.bounds
-    checks, warnings = run_checks(mesh, STEP_CHECKS)
+    part = Part(mesh)
+    checks, warnings = run_checks(part, STEP_CHECKS)
     return Analysis(
         volume_mm3=round(report.volume_mm3, 3),
         surface_area_mm2=round(report.area_mm2, 3),
@@ -51,6 +53,7 @@ def analyze_step_bytes(data: bytes) -> Analysis:
         triangle_count=int(len(mesh.faces)),
         warnings=warnings,
         checks=checks,
+        wall_thickness=part.wall_thickness.model_copy(update={"values": None}),
         source_format="step",
         hole_count=report.hole_count,
     )

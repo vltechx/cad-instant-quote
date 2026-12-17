@@ -11,7 +11,7 @@ from typing import Literal
 
 AppMode = Literal["local", "aws"]
 
-DFM_VERSION = "dfm-v2"  # bump when the DFM checks change, so old analyses are not reused
+DFM_VERSION = "dfm-v3"  # bump when the DFM checks change, so old analyses are not reused
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 UPLOAD_URL_TTL_SECONDS = 15 * 60  # pre-signed upload link lifetime
 QUOTE_VALID_DAYS = 7  # a ready quote's price is honoured for this long

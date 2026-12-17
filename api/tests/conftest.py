@@ -179,6 +179,7 @@ def logs() -> Iterator[LogCapture]:
 LEVELS = ("unit", "integration", "e2e")
 MODULE_LEVEL = {
     "test_analysis": "unit",
+    "test_thickness": "unit",
     "test_pricing": "unit",
     "test_units": "unit",
     "test_template": "unit",

@@ -18,7 +18,7 @@ filterwarnings = [
 python_version = "3.12"
 strict = true                 # every function needs type hints; like "strict": true in tsconfig.json
 plugins = ["pydantic.mypy"]
-files = ["app", "tests"]
+files = ["app", "tests", "scripts"]
 
 [[tool.mypy.overrides]]
 module = ["trimesh.*", "mangum.*", "moto.*", "build123d.*", "OCP.*"]
