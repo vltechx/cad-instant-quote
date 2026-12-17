@@ -107,6 +107,12 @@ button.primary:disabled { opacity: 0.45; cursor: not-allowed; }
 .signin-error p { margin: 0 0 4px; }
 .signin-error button.link { text-decoration: underline; }
 .account { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; background: var(--surface-2); border-radius: var(--radius); }
+/* 3D preview before sign-in (PreviewCard) */
+.preview { display: flex; flex-direction: column; gap: 10px; }
+.preview .card-title, .preview p { margin: 0; }
+.sample-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.sample-buttons button { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 5px 9px; cursor: pointer; }
+.sample-buttons button:hover { border-color: var(--accent); }
 button.link { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
 
 /* 3D part preview (PartViewer): the canvas fills the viewport; the CSS grid makes way for the 3D one */

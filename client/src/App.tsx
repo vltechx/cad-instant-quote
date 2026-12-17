@@ -8,6 +8,7 @@ import { DEV_USERS, setToken } from './api/session';
 import { cognitoLogoutUrl, type CognitoSettings } from './auth/config';
 import { AccountBar, SignInCard } from './auth/SignIn';
 import { PluginPanel } from './components/PluginPanel';
+import { PreviewCard } from './components/PreviewCard';
 
 // three.js is ~150 KB gzipped: load the viewer only when a part is opened, not for the sign-in screen.
 const PartViewer = lazy(() => import('./components/PartViewer'));
@@ -89,6 +90,7 @@ export function DevApp() {
 export function CognitoApp({ settings }: { settings: CognitoSettings }) {
   const auth = useAuth();
   const [file, setFile] = useState<File | null>(null);
+  const [previewFile, setPreviewFile] = useState<File | null>(null); // signed out: view only, never uploaded
   const token = auth.isAuthenticated ? (auth.user?.access_token ?? null) : null;
   // Set during render, not in an effect: the panel's queries start in its own effects, which run
   // before this component's, and they must already send the new token. Idempotent, so safe to repeat.
@@ -102,7 +104,7 @@ export function CognitoApp({ settings }: { settings: CognitoSettings }) {
 
   if (!token) {
     return (
-      <CadWindow file={null}>
+      <CadWindow file={previewFile}>
         <aside className="panel">
           <header className="panel-header">
             <h1>Instant Quote</h1>
@@ -114,6 +116,7 @@ export function CognitoApp({ settings }: { settings: CognitoSettings }) {
             onSignIn={() => void auth.signinRedirect()}
             onTryAnotherAccount={() => void signOut()}
           />
+          <PreviewCard onFile={setPreviewFile} />
         </aside>
       </CadWindow>
     );

@@ -11,7 +11,8 @@ to private storage. Its geometry is analyzed once, in the background, and that a
 for every later quote. Each quote is priced asynchronously, and the plugin polls for the result. A
 React app, the **CAD plugin simulator**, stands in for the plugin; a real plugin would be C#/C++
 with an embedded web panel. Its pretend CAD viewport shows the picked STL in 3D, read in the
-browser with three.js (open parts show their inside in orange). The backend runs on AWS serverless (API Gateway, Lambda, S3, SQS,
+browser with three.js (open parts show their inside in orange). Before sign-in, visitors can already
+open the sample parts or their own STL in that viewer; nothing is sent to the API until they sign in. The backend runs on AWS serverless (API Gateway, Lambda, S3, SQS,
 DynamoDB) and also fully locally with no AWS account.
 
 ## Tech stack

@@ -1,6 +1,7 @@
-// cognito mode, in a real browser, without Google or AWS: the signed-out panel offers only
-// "Sign in with Google", and clicking it sends the browser to Cognito's authorize endpoint with
+// cognito mode, in a real browser, without Google or AWS: the signed-out panel offers "Sign in with
+// Google" (no upload picker), and clicking it sends the browser to Cognito's authorize endpoint with
 // Authorization Code + PKCE and Google preselected. Both Cognito URLs are intercepted below.
+// Signed out, the 3D viewer still works for the sample parts and your own STL, with no API calls.
 import { expect, test } from '@playwright/test';
 import { FAKE_COGNITO } from './fakeCognito';
 
@@ -91,4 +92,27 @@ test('refused account: friendly message, and "Try another account" ends the Cogn
   const params = new URL((await logout).url()).searchParams;
   expect(params.get('client_id')).toBe(FAKE_COGNITO.clientId);
   expect(params.get('logout_uri')).toBe('http://localhost:5175/'); // must be one of the client's LogoutURLs
+});
+
+test('signed out: sample parts and your own STL open in the 3D viewer, with no API calls', async ({ page }) => {
+  await page.route(`${FAKE_COGNITO.authority}/.well-known/openid-configuration`, (route) =>
+    route.fulfill({ json: discovery, headers: { 'access-control-allow-origin': '*' } }),
+  );
+  const apiCalls: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('localhost:8010/v1/')) apiCalls.push(request.url());
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Cube 10 mm' }).click();
+  const cube = page.getByRole('img', { name: '3D preview of cube_10mm.stl' });
+  await expect(cube).toHaveAttribute('data-state', 'ready');
+  await expect(cube).toHaveAttribute('data-triangles', '12');
+
+  // Your own file: read in the browser, never uploaded.
+  await page.getByLabel(/Open your own STL/).setInputFiles('../api/samples/open_box_10mm.stl');
+  await expect(page.getByRole('img', { name: '3D preview of open_box_10mm.stl' })).toHaveAttribute('data-state', 'ready');
+
+  await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible(); // still signed out
+  expect(apiCalls).toEqual([]);
 });
