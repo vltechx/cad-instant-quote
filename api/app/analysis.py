@@ -88,8 +88,27 @@ def check_watertight(mesh: trimesh.Trimesh) -> DfmWarning | None:
     )
 
 
+def body_count(mesh: trimesh.Trimesh) -> int:
+    """Number of separate pieces (connected sets of triangles), with numpy only.
+
+    trimesh's own `mesh.body_count` needs SciPy, which the Lambda package leaves out (about 100 MB).
+    Each vertex starts with its own label; every round, the corners of each triangle take the lowest
+    label among them, then labels follow their own label's label (pointer jumping) until nothing changes.
+    """
+    faces = np.asarray(mesh.faces)
+    labels = np.arange(len(mesh.vertices))
+    while True:
+        updated = labels.copy()
+        np.minimum.at(updated, faces, labels[faces].min(axis=1, keepdims=True))
+        while not np.array_equal(jumped := updated[updated], updated):
+            updated = jumped
+        if np.array_equal(updated, labels):
+            return len(np.unique(labels[faces]))
+        labels = updated
+
+
 def check_single_body(mesh: trimesh.Trimesh) -> DfmWarning | None:
-    bodies = int(mesh.body_count)
+    bodies = body_count(mesh)
     if bodies <= 1:
         return None
     return DfmWarning(

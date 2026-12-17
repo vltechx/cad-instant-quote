@@ -13,6 +13,7 @@ from app.analysis import (
     InvalidMeshError,
     analyze_mesh,
     analyze_stl,
+    body_count,
     check_build_volume,
     has_errors,
     load_mesh,
@@ -172,3 +173,37 @@ def test_check_status_matches_the_warning_severity() -> None:
 
     assert [(c.code, c.status) for c in checks] == [("EXCEEDS_BUILD_VOLUME", "error"), ("TOO_THIN", "warning")]
     assert [w.code for w in warnings] == ["EXCEEDS_BUILD_VOLUME", "TOO_THIN"]
+
+
+def test_analysis_runs_without_scipy_like_on_lambda(sample_bytes: SampleBytes) -> None:
+    """The Lambda package has trimesh + numpy but not SciPy or networkx (they come locally only with the
+    STEP extras). trimesh hides missing optional modules until first use, so block them and analyze."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = """
+import sys
+class Block:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] in ("scipy", "networkx"):
+            raise ModuleNotFoundError(name)
+sys.meta_path.insert(0, Block())
+from app.analysis import analyze_stl
+for name in ("cube_10mm.stl", "open_box_10mm.stl"):
+    analysis = analyze_stl(open(f"samples/{name}", "rb").read())
+    print(name, [c.status for c in analysis.checks])
+"""
+    api_dir = Path(__file__).resolve().parent.parent
+    result = subprocess.run([sys.executable, "-c", script], cwd=api_dir, capture_output=True, text=True, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert "cube_10mm.stl ['passed', 'passed', 'passed', 'passed', 'passed']" in result.stdout
+
+
+@pytest.mark.parametrize("pieces", [1, 2, 3])
+def test_body_count_matches_trimesh(pieces: int) -> None:
+    parts = [make_box(5, 5, 5).apply_translation((i * 10, 0, 0)) for i in range(pieces)]
+    mesh = load_mesh(_stl_roundtrip(trimesh.util.concatenate(parts)))
+
+    assert body_count(mesh) == pieces == mesh.body_count  # mesh.body_count uses SciPy (here, not on Lambda)
