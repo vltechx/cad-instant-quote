@@ -3,6 +3,8 @@
 > **Personal learning project.** Every quote is **FAKE**: the rates are invented and no price is a real
 > offer. It isn't used in production and isn't affiliated with any company.
 
+![The CAD plugin simulator: an open box in the 3D viewport with its open edges in red, and the DFM checks panel showing 4/5 passed](docs/images/hero.png)
+
 An engineer clicks **Get quote** inside a CAD tool (SolidWorks, NX, Fusion, Onshape or similar) and,
 within seconds, sees a price, a lead time and DFM (design for manufacturing) warnings, without
 leaving the CAD tool. This repo builds that flow end
@@ -19,6 +21,16 @@ edges, wireframe, X-ray), a section plane with a slider, and a dimensions bar (m
 plugin panel lists every DFM check with its outcome, and **Show in 3D** marks a failed one in the
 viewport (open edges in red, the build volume as a box, loose bodies in amber). The backend runs on
 AWS serverless (API Gateway, Lambda, S3, SQS, DynamoDB) and also fully locally with no AWS account.
+
+## See it
+
+Pick a sample part, watch it upload and get analyzed, get a (fake) quote, then show a failed DFM check in
+3D and cut the part with a section plane:
+
+![Demo: the cube passes 5/5 DFM checks and is quoted at $25.30; the open box fails "closed solid", its open edges show in red, and an X section cut reveals the inside](docs/images/demo.gif)
+
+The images are made by a script, in local mode with fake users: `cd client && npm run screenshots`
+(needs ffmpeg).
 
 ## Tech stack
 
@@ -281,7 +293,7 @@ the daily limits above per user.
 | Unit | `make test-unit` | Geometry (volume, bounding box, watertight, build-volume fit), pricing, request validation, the dev token parser, Cognito claims → caller (access tokens only, one tenant per user), the sign-in allowlist, hashing and the analysis key, idempotency claims, storage keys, correlation IDs, the SAM template's DLQ, bucket, concurrency, TTL, alarm, Cognito, authorizer and CORS settings |
 | Integration | `make test-integration` | Every API route with the in-memory store and queues; request size (413) and ID length (422) limits, also through the Lambda handler; per-user daily limits (429, per tenant, retries and rejected requests don't count); aws mode reading the caller from authorizer claims through Mangum (and 401 without them, even with a dev token); the upload handler and both workers (dedupe, re-queue, dead letters, duplicates); notifications and signed webhooks; the AWS wrappers against `moto` (pre-signed POST policy, SQS, DynamoDB conditional writes and TTL) |
 | End-to-end (API) | `make test-e2e` | The whole flow in local mode: register → upload → storage event → DFM worker → analyzed → POST quote → quote worker → ready, with one correlation ID followed through both queues and every log line |
-| End-to-end (browser) | `cd client && npm run test:e2e` | Playwright starts the API and the client, picks `cube_10mm.stl` in a real browser and waits for $25.30. A second test runs the client in cognito mode: "Sign in with Google" must go to Cognito with PKCE and Google preselected, with no dev tokens, no stored tokens and no API calls. A third replays an allowlist refusal: a friendly message instead of Cognito's raw error, and "Try another account" going to Cognito's logout (Cognito is stubbed, so no Google account is needed) |
+| End-to-end (browser) | `cd client && npm run test:e2e` | Playwright starts the API and the client. Local mode: pick `cube_10mm.stl` and wait for 5/5 DFM checks and $25.30; the sample buttons through DFM and quote (open box warning shown in 3D, bar blocked); the viewer's views, display modes and section plane. Cognito mode (Cognito is stubbed, so no Google account is needed): "Sign in with Google" goes to Cognito with PKCE and Google preselected, with no dev tokens and no API calls; an allowlist refusal shows a friendly message and "Try another account"; the signed-out 3D preview; a reload stays signed in (sessionStorage), renews an expired token, and falls back to the sign-in card when the refresh token is gone |
 | Client types | `cd client && npm run typecheck` | Strict TypeScript for the app and the browser test |
 | Coverage | `make coverage` | All Python tests, with branch coverage per module (HTML report in `api/htmlcov/`) |
 
@@ -321,8 +333,10 @@ api/                 Python 3.12, FastAPI, Pydantic v2, boto3, trimesh
   template.yaml      AWS SAM: every resource listed above
   docker/            DFM worker image with STEP support (not deployed by default)
 client/              Vite + React 19 + TypeScript + TanStack Query: the CAD plugin simulator
-  e2e/               Playwright browser tests
+  src/viewer/        the 3D viewer: three.js scene, toolbars, geometry checks
+  e2e/               Playwright browser tests (and screenshots.spec.ts, which makes the README images)
 docs/architecture.md the 9 steps, design rules with the "why", trade-offs, next steps
+docs/images/         README screenshot and demo GIF
 CLAUDE.md            the project brief and working rules used while building it
 ```
 

@@ -32,6 +32,8 @@ export default defineConfig({
   projects: [
     { name: 'local', testMatch: 'quote.spec.ts', use: { baseURL: LOCAL_URL } },
     { name: 'cognito', testMatch: 'signin.spec.ts', use: { baseURL: COGNITO_URL } },
+    // README images (docs/images/). Only with `npm run screenshots`, never in a normal test run.
+    ...(process.env.SCREENSHOTS ? [{ name: 'docs', testMatch: 'screenshots.spec.ts', timeout: 120_000, use: { baseURL: LOCAL_URL } }] : []),
   ],
   webServer: [
     {
