@@ -47,16 +47,25 @@ export function SignInCard({ loading, error, onSignIn, onTryAnotherAccount }: Si
   );
 }
 
+/** The name to show for the signed-in user: Google's name (Cognito maps it into the ID token), never
+ *  the email address, which stays off the screen. */
+export function displayName(profile: { name?: unknown; given_name?: unknown } | undefined): string {
+  for (const value of [profile?.name, profile?.given_name]) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return 'your Google account';
+}
+
 interface AccountBarProps {
-  email: string;
+  name: string;
   onSignOut: () => void;
 }
 
-export function AccountBar({ email, onSignOut }: AccountBarProps) {
+export function AccountBar({ name, onSignOut }: AccountBarProps) {
   return (
     <div className="account">
       <span className="small">
-        Signed in as <strong>{email}</strong>
+        Signed in as <strong>{name}</strong>
       </span>
       <button type="button" className="link small" onClick={onSignOut}>
         Sign out

@@ -126,7 +126,7 @@ const b64url = (value: object): string => Buffer.from(JSON.stringify(value)).toS
  *  (the API does that for access tokens), so a dummy signature is enough here. */
 function fakeIdToken(): string {
   const now = Math.floor(Date.now() / 1000);
-  const claims = { iss: FAKE_COGNITO.authority, aud: FAKE_COGNITO.clientId, sub: 'user-1', email: 'alice@example.com', iat: now, exp: now + 3600 };
+  const claims = { iss: FAKE_COGNITO.authority, aud: FAKE_COGNITO.clientId, sub: 'user-1', email: 'alice@example.com', name: 'Alice Example', iat: now, exp: now + 3600 };
   return `${b64url({ alg: 'RS256', typ: 'JWT' })}.${b64url(claims)}.sig`;
 }
 
@@ -170,10 +170,11 @@ test('a reload stays signed in: tokens in sessionStorage, nothing in localStorag
   const grants = await stubCognitoSignIn(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Sign in with Google' }).click();
-  await expect(page.getByText('Signed in as')).toContainText('alice@example.com');
+  await expect(page.getByText('Signed in as')).toContainText('Alice Example');
 
   await page.reload();
-  await expect(page.getByText('Signed in as')).toContainText('alice@example.com');
+  await expect(page.getByText('Signed in as')).toContainText('Alice Example');
+  await expect(page.getByText('alice@example.com')).toHaveCount(0); // the name shows, never the email
   expect(grants).toEqual(['authorization_code']); // the saved token was still valid: no new request
   expect(await page.evaluate((key) => window.sessionStorage.getItem(key) !== null, USER_KEY)).toBe(true);
   expect(await page.evaluate(() => Object.keys(window.localStorage))).toEqual([]);
@@ -187,7 +188,7 @@ test('after the access token expired, a reload renews it with the refresh token'
 
   await expireSavedToken(page);
   await page.reload();
-  await expect(page.getByText('Signed in as')).toContainText('alice@example.com');
+  await expect(page.getByText('Signed in as')).toContainText('Alice Example');
   expect(grants).toEqual(['authorization_code', 'refresh_token']);
 });
 

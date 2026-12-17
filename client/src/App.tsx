@@ -7,7 +7,7 @@ import { useQuoteNotifications } from './api/notifications';
 import type { WarningCode } from './api/types';
 import { DEV_USERS, setToken } from './api/session';
 import { cognitoLogoutUrl, type CognitoSettings } from './auth/config';
-import { AccountBar, SignInCard } from './auth/SignIn';
+import { AccountBar, displayName, SignInCard } from './auth/SignIn';
 import { useResumeSession } from './auth/useResumeSession';
 import { PanelHeader, PluginPanel } from './components/PluginPanel';
 import { PreviewCard } from './components/PreviewCard';
@@ -138,14 +138,14 @@ export function CognitoApp({ settings }: { settings: CognitoSettings }) {
     );
   }
 
-  const email = String(auth.user?.profile.email ?? auth.user?.profile.sub ?? 'unknown');
-  const identity = <p className="small">Signed in with Google as {email}. Your files and quotes belong to your own tenant.</p>;
+  const name = displayName(auth.user?.profile);
+  const identity = <p className="small">Signed in with Google as {name}. Your files and quotes belong to your own tenant.</p>;
   return (
     <CadWindow file={file} highlight={highlight}>
       <PluginPanel
         token={token}
         identity={identity}
-        account={<AccountBar email={email} onSignOut={() => void signOut()} />}
+        account={<AccountBar name={name} onSignOut={() => void signOut()} />}
         notifications={notifications}
         onFileChosen={setFile}
         highlight={highlight}
