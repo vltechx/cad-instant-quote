@@ -9,6 +9,11 @@ import { fileURLToPath } from 'node:url';
 const IMAGES = fileURLToPath(new URL('../../docs/images/', import.meta.url));
 const VIEWPORT = { width: 1280, height: 760 };
 
+/** Wait until the viewer shows a failed check on the part (it picks the worst one by itself). */
+async function expectHighlight(page: Page, code: string) {
+  await expect(page.locator('.part-viewer [data-highlight]')).toHaveAttribute('data-highlight', code);
+}
+
 /** Wait until a sample part is analyzed: its DFM card shows the expected count. */
 async function openSample(page: Page, label: string, passed: string) {
   await page.getByRole('button', { name: label }).click();
@@ -20,7 +25,7 @@ test('hero screenshot: open box with its open edges shown in 3D', async ({ brows
   const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 2 });
   await page.goto('/');
   await openSample(page, 'Open box 10 mm', '4/5 passed');
-  await page.locator('.check', { hasText: 'Closed solid' }).getByRole('button', { name: 'Show in 3D' }).click();
+  await expectHighlight(page, 'NOT_WATERTIGHT'); // shown by itself, no click
   await page.mouse.move(640, 700); // no hover highlight on a button
   await page.waitForTimeout(800); // let the camera settle
   await page.screenshot({ path: `${IMAGES}hero.png` });
@@ -32,7 +37,7 @@ test('link preview: public/og-image.png, 1200 x 630 for og:image', async ({ brow
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
   await page.goto('/');
   await openSample(page, 'Open box 10 mm', '4/5 passed');
-  await page.locator('.check', { hasText: 'Closed solid' }).getByRole('button', { name: 'Show in 3D' }).click();
+  await expectHighlight(page, 'NOT_WATERTIGHT'); // shown by itself, no click
   await page.mouse.move(600, 600);
   await page.waitForTimeout(800);
   await page.screenshot({ path: fileURLToPath(new URL('../public/og-image.png', import.meta.url)) });
@@ -60,14 +65,14 @@ test('demo GIF: quote a part, then see its DFM problems on the part itself', asy
   await total.scrollIntoViewIfNeeded();
   await pause(2200);
 
-  // 2. An open box: "Closed solid" fails, its open edges show in red.
+  // 2. An open box: "Closed solid" fails, and its open edges show in red without a click.
   await panel.evaluate((el) => el.scrollTo({ top: 0 }));
   await openSample(page, 'Open box 10 mm', '4/5 passed');
   await pause(800);
-  await page.locator('.check', { hasText: 'Closed solid' }).getByRole('button', { name: 'Show in 3D' }).click();
+  await expectHighlight(page, 'NOT_WATERTIGHT'); // shown by itself, no click
   await pause(2200);
 
-  // 3. A bracket with a 0.6 mm wall: the thin wall turns red on the part.
+  // 3. A bracket with a 0.6 mm wall: the thin wall turns red on the part as soon as it's analyzed.
   await panel.evaluate((el) => el.scrollTo({ top: 0 }));
   await page.getByRole('button', { name: 'Thin-wall bracket' }).click();
   const walls = page.locator('.check', { hasText: 'Walls at least 1 mm thick' });
@@ -76,9 +81,8 @@ test('demo GIF: quote a part, then see its DFM problems on the part itself', asy
     const card = el.querySelector('.dfm') as HTMLElement; // start the panel at the DFM checks
     el.scrollTo({ top: card.offsetTop - 120, behavior: 'smooth' });
   });
-  await pause(1000);
-  await walls.getByRole('button', { name: 'Show in 3D' }).click();
-  await pause(1800);
+  await expectHighlight(page, 'THIN_WALLS'); // red by itself, no click
+  await pause(2600);
 
   // A slow drag in the viewport turns the part, like a user orbiting it.
   await page.mouse.move(330, 420);
