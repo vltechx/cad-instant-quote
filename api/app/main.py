@@ -82,6 +82,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version="0.1.0",
         description="Instant FAKE quotes and DFM feedback for CAD parts. A learning project; prices are not real.",
         lifespan=local_lifespan if local else None,
+        # aws mode: no /docs, /redoc or /openapi.json. API Gateway's catch-all route takes no token,
+        # so they would publish the API's whole shape to anyone. Locally they stay for trying it out.
+        docs_url="/docs" if local else None,
+        redoc_url="/redoc" if local else None,
+        openapi_url="/openapi.json" if local else None,
     )
     app.state.services = build_services(settings)
     app.state.runner = None

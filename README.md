@@ -107,7 +107,7 @@ trade-offs are in [docs/architecture.md](docs/architecture.md).
 | `GET /health` | nothing | **200** `{"status": "ok"}` |
 
 Errors: 400 bad input, 401 missing or bad token, 404 not found *or not yours*, 409 file not uploaded
-yet, 422 validation or idempotency mismatch. Interactive docs at `/docs` when running.
+yet, 422 validation or idempotency mismatch. Interactive docs at `/docs` when running locally.
 
 ## Design decisions
 
@@ -242,8 +242,8 @@ so the two reservations need a limit of at least 104).
 ## Sign-in (Google through Cognito)
 
 Locally nothing changes: `make run` and `npm run dev` use fake dev tokens. On AWS, only people who sign
-in with Google (and, if you set it, whose email is on your allowlist) can call `/v1`. `/health` and
-`/docs` stay public.
+in with Google (and, if you set it, whose email is on your allowlist) can call `/v1`. `/health` stays
+public; `/docs` and `/openapi.json` exist only locally.
 
 **How it works.** The client sends you to Cognito's login domain, which hands off straight to Google.
 Google sends you back through Cognito to the client with a one-time code, and the client swaps the code

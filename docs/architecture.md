@@ -107,8 +107,8 @@ token, **404** not found *or not yours*, **409** file not uploaded yet, **422** 
 file, or idempotency mismatch, **429** daily limit reached (per tenant: files and quotes per UTC day,
 with `Retry-After`). Every response carries `X-Correlation-ID`.
 
-Interactive docs: `http://localhost:8000/docs` (use **Authorize** with `dev-acme-alice`). On AWS, `/docs`
-is public too; **Authorize** then needs a Cognito access token.
+Interactive docs: `http://localhost:8000/docs` (use **Authorize** with `dev-acme-alice`). On AWS the
+app serves no `/docs`, `/redoc` or `/openapi.json`: the route they'd use takes no token, so they'd be public.
 
 ## Design rules, and why
 

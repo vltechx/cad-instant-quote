@@ -172,7 +172,7 @@ cad-instant-quote/
   Google account (empty `ALLOWED_EMAILS` + Google app published). `make deploy` always passes
   AllowedEmails/WebAppOrigin/AlarmEmail (quoted): SAM keeps a left-out parameter's previous value.
 - Google sign-in (deployed 2026-12-11, tested on localhost): Cognito Lite user pool, Google only, PKCE
-  public client, JWT authorizer on `ANY /v1/{proxy+}` (`$default` stays public: /health, /docs), CORS in
+  public client, JWT authorizer on `ANY /v1/{proxy+}` (`$default` stays public: /health; /docs, /redoc, /openapi.json are off in aws mode, not deployed yet), CORS in
   API Gateway. `OPTIONS /v1/{proxy+}` has no authorizer, else CORS preflight (no token) gets 401; the
   app answers it for allowed origins only. Google OAuth client lives in an existing Google Cloud project.
 - Client hosted on Vercel (2026-12-11, Hobby plan, deployed with the Vercel CLI from `client/`, not

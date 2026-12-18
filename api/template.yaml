@@ -341,7 +341,7 @@ Resources:
             Path: /v1/{proxy+}
             Method: OPTIONS
         Public:
-          Type: HttpApi             # no Path/Method = the $default catch-all: /health, /docs, /openapi.json, no token
+          Type: HttpApi             # no Path/Method = the $default catch-all, no token: /health (the app serves no docs in aws mode)
 
   OnFileUploadedFunction:
     Type: AWS::Serverless::Function

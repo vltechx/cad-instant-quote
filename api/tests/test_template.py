@@ -145,7 +145,7 @@ def test_v1_routes_need_a_cognito_token_and_the_rest_is_public(resources: dict[s
     assert events["V1Api"]["Properties"] == {"Path": "/v1/{proxy+}", "Method": "ANY", "Auth": {"Authorizer": "CognitoJwt"}}
     # CORS preflight carries no token, so OPTIONS gets its own route without the JWT check (AWS docs: http-api-cors).
     assert events["V1Preflight"]["Properties"] == {"Path": "/v1/{proxy+}", "Method": "OPTIONS"}
-    assert "Properties" not in events["Public"]  # the $default catch-all: /health, /docs, /openapi.json
+    assert "Properties" not in events["Public"]  # the $default catch-all: /health (no docs in aws mode)
     assert set(events) == {"V1Api", "V1Preflight", "Public"}
 
 

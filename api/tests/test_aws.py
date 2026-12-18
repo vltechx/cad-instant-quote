@@ -197,6 +197,15 @@ def test_file_records_expire_30_days_after_registration(aws: Settings) -> None:
     assert int(item["expires_at"]["N"]) == int((record.created_at + timedelta(days=30)).timestamp())
 
 
+def test_api_docs_off_in_aws_mode(aws: Settings) -> None:
+    """API Gateway's catch-all route takes no token, so on AWS the docs would be public: don't serve them."""
+    client = aws_client(create_app(aws))
+
+    for path in ["/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"]:
+        assert client.get(path).status_code == 404, path
+    assert client.get("/health").status_code == 200  # still public, still answers
+
+
 def full_upload(client: TestClient, services: Services, aws: Settings) -> str:
     """Register, 'upload' (moto can't receive a browser form, so put_object), fire the S3 event, analyze."""
     data = read_sample("cube_10mm.stl")

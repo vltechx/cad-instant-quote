@@ -16,6 +16,11 @@ def test_health(client: TestClient) -> None:
     assert response.json() == {"status": "ok"}
 
 
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_api_docs_served_in_local_mode(client: TestClient, path: str) -> None:
+    assert client.get(path).status_code == 200  # off in aws mode: see test_aws.py
+
+
 class FakeLambdaContext:
     """Stand-in for the context object AWS passes to every Lambda call."""
 
