@@ -3,7 +3,7 @@
 // ends up in a picture. Not part of `npm run test:e2e`.
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const IMAGES = fileURLToPath(new URL('../../docs/images/', import.meta.url));
@@ -39,14 +39,18 @@ test('link preview: public/og-image.png, 1200 x 630 for og:image', async ({ brow
   await page.close();
 });
 
-test('demo GIF: pick a part, DFM checks, quote, show in 3D, section', async ({ browser }) => {
-  const videos = fileURLToPath(new URL('../test-results/demo-video/', import.meta.url));
-  rmSync(videos, { recursive: true, force: true });
-  const context = await browser.newContext({ viewport: VIEWPORT, recordVideo: { dir: videos, size: VIEWPORT } });
-  const page = await context.newPage();
+test('demo GIF: quote a part, then see its DFM problems on the part itself', async ({ browser }) => {
+  // Frames are 2x screenshots (2560 x 1520), see startScreencast.
+  const frames = fileURLToPath(new URL('../test-results/demo-frames/', import.meta.url));
+  rmSync(frames, { recursive: true, force: true });
+  mkdirSync(frames, { recursive: true });
+  const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 2 });
   const pause = (ms: number) => page.waitForTimeout(ms);
-
+  const panel = page.locator('.panel');
   await page.goto('/');
+  const shots = await startScreencast(page, frames);
+
+  // 1. A good part: 5/5 checks, then a quote.
   await pause(1200);
   await openSample(page, 'Cube 10 mm', '5/5 passed');
   await pause(1500);
@@ -56,25 +60,89 @@ test('demo GIF: pick a part, DFM checks, quote, show in 3D, section', async ({ b
   await total.scrollIntoViewIfNeeded();
   await pause(2200);
 
-  await page.locator('.panel').evaluate((panel) => panel.scrollTo({ top: 0 }));
+  // 2. An open box: "Closed solid" fails, its open edges show in red.
+  await panel.evaluate((el) => el.scrollTo({ top: 0 }));
   await openSample(page, 'Open box 10 mm', '4/5 passed');
   await pause(800);
   await page.locator('.check', { hasText: 'Closed solid' }).getByRole('button', { name: 'Show in 3D' }).click();
-  await pause(2000);
+  await pause(2200);
 
+  // 3. A bracket with a 0.6 mm wall: the thin wall turns red on the part.
+  await panel.evaluate((el) => el.scrollTo({ top: 0 }));
+  await page.getByRole('button', { name: 'Thin-wall bracket' }).click();
+  const walls = page.locator('.check', { hasText: 'Walls at least 1 mm thick' });
+  await expect(walls).toHaveClass(/check-warning/, { timeout: 20_000 });
+  await panel.evaluate((el) => {
+    const card = el.querySelector('.dfm') as HTMLElement; // start the panel at the DFM checks
+    el.scrollTo({ top: card.offsetTop - 120, behavior: 'smooth' });
+  });
+  await pause(1000);
+  await walls.getByRole('button', { name: 'Show in 3D' }).click();
+  await pause(1800);
+
+  // A slow drag in the viewport turns the part, like a user orbiting it.
+  await page.mouse.move(330, 420);
+  await page.mouse.down();
+  await page.mouse.move(530, 400, { steps: 40 });
+  await page.mouse.up();
+  await pause(1200);
+
+  // Section: from the front, cut through the middle (Y) and keep the far half, so the cut face looks
+  // at you: the 0.6 mm wall next to the 4 mm base.
+  await page.getByRole('button', { name: 'Front', exact: true }).click();
+  await pause(900);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await pause(600);
   await page.getByRole('button', { name: 'Section' }).click();
   const section = page.getByRole('group', { name: 'Section plane' });
-  // X: the iso camera sits on the +X side, so the cut face looks at you (a Y cut would face away).
-  await section.getByRole('button', { name: 'X', exact: true }).click();
-  for (const position of [0.75, 0.65, 0.55, 0.45, 0.35]) {
+  await section.getByRole('button', { name: 'Y', exact: true }).click();
+  await section.getByRole('button', { name: 'Flip side' }).click();
+  for (const position of [0.2, 0.3, 0.4, 0.5]) {
     await section.getByRole('slider').fill(String(position));
     await pause(300);
   }
-  await pause(1800);
+  await page.getByRole('button', { name: 'Section' }).click(); // close the popover; the cut stays on
+  await page.mouse.move(640, 740); // no hover highlight on a button
+  await pause(2800);
 
-  const video = page.video()!;
-  await context.close(); // finishes the video file
-  // 10 fps, 960 px wide, 64 colours: the UI is flat and dark, so this stays sharp at about 1-2 MB.
-  const palette = 'fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle';
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', '0.8', '-i', await video.path(), '-vf', palette, `${IMAGES}demo.gif`]);
+  await shots.stop();
+  await page.close();
+  // 10 fps, 1600 px wide, 64 colours: the UI is flat and dark, so this stays sharp at a few MB.
+  const palette = 'fps=10,scale=1600:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle';
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', shots.list, '-vf', palette, `${IMAGES}demo.gif`]);
 });
+
+/**
+ * Record the page as a stream of 2x screenshots (CDP). Chrome's screencast and Playwright's video
+ * both capture at 1x, which is too soft for a large GIF. Each frame keeps the time it was taken;
+ * stop() writes an ffmpeg concat list with each frame's duration, so the GIF plays in real time.
+ */
+async function startScreencast(page: Page, dir: string) {
+  const cdp = await page.context().newCDPSession(page);
+  const shots: { file: string; at: number }[] = [];
+  let recording = true;
+  // Without clip.scale, CDP returns 1x pixels even on a deviceScaleFactor: 2 page.
+  const clip = { x: 0, y: 0, ...VIEWPORT, scale: 2 };
+  const loop = (async () => {
+    while (recording) {
+      const at = Date.now() / 1000;
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip });
+      const file = `${dir}f${String(shots.length).padStart(5, '0')}.png`;
+      writeFileSync(file, Buffer.from(data, 'base64'));
+      shots.push({ file, at });
+    }
+  })();
+  const list = `${dir}frames.txt`;
+  return {
+    list,
+    async stop() {
+      recording = false;
+      await loop;
+      const last = shots.at(-1);
+      if (!last) throw new Error('no frames were captured');
+      const end = last.at + 0.5; // hold the last frame briefly
+      const lines = shots.map((s, i) => `file '${s.file}'\nduration ${((shots[i + 1]?.at ?? end) - s.at).toFixed(3)}`);
+      writeFileSync(list, `${lines.join('\n')}\nfile '${last.file}'\n`);
+    },
+  };
+}

@@ -28,10 +28,11 @@ AWS serverless (API Gateway, Lambda, S3, SQS, DynamoDB) and also fully locally w
 
 ## See it
 
-Pick a sample part, watch it upload and get analyzed, get a (fake) quote, then show a failed DFM check in
-3D and cut the part with a section plane:
+Pick a sample part, watch it upload and get analyzed, and get a (fake) quote. Then see failed DFM checks
+on the part itself: open edges, and walls under 1 mm painted red, with a section cut that shows the thin
+wall next to the thick base:
 
-![Demo: the cube passes 5/5 DFM checks and is quoted at $25.30; the open box fails "closed solid", its open edges show in red, and an X section cut reveals the inside](docs/images/demo.gif)
+![Demo: the cube passes 5/5 DFM checks and is quoted at $25.30; the open box fails "closed solid" and its open edges show in red; the thin-wall bracket's 0.6 mm wall is painted red, the part is turned, and a section cut from the front shows the thin wall next to the 4 mm base](docs/images/demo.gif)
 
 The images, and the link-preview image `client/public/og-image.png`, are made by a script, in local
 mode with fake users: `cd client && npm run screenshots` (needs ffmpeg).
