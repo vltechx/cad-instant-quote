@@ -202,6 +202,9 @@ cad-instant-quote/
 - Viewer (client/src/viewer/): `PartScene` (three.js, no React) with views, display modes, section
   plane, DFM highlights; `ViewerControls` (toolbars, section popover, dimensions bar); `geometry.ts`
   (volume, open edges, winding, bodies). "Show in 3D" state lives in App.tsx (`highlight`).
+  Auto-highlight (2026-12-18): when the analysis arrives, PluginPanel shows the worst failed check by
+  itself (`autoHighlight` in viewer/highlights.ts; once per file, so "Hide" sticks; unreliable or unkept
+  thickness maps stay on demand). Not deployed yet (client only: Vercel CLI).
 - Extras beyond the brief: `mypy --strict` in `make test`; WebSocket auth by first message + Origin
   check; HMAC partner webhooks; `expired` quote status; multi-file quotes (one line per file).
 

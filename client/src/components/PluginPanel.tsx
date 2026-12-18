@@ -6,12 +6,12 @@
 // Angular analogy: this is a smart component; the hooks from api/ are its injected services, and
 // TanStack Query's useQuery is roughly an observable of the server state with caching and polling built in.
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFileStatus, useUploadFile, type UploadStage } from '../api/files';
 import { ApiError } from '../api/http';
 import { useCreateQuote, useQuote } from '../api/quotes';
 import { MATERIALS, MAX_QUANTITY, MIN_QUANTITY, tooLargeMessage, type Material } from '../api/types';
-import type { Highlight } from '../viewer/highlights';
+import { autoHighlight, type Highlight } from '../viewer/highlights';
 import { DebugDrawer } from './DebugDrawer';
 import { SampleButtons } from './SampleButtons';
 import { DfmChecks, ErrorMessage, MeasurementsPanel, QuoteResult } from './ResultPanels';
@@ -27,7 +27,7 @@ interface PluginPanelProps {
   notifications: string;
   /** The picked file itself, so the CAD window can show it in 3D. */
   onFileChosen: (file: File | null) => void;
-  /** The failed DFM check shown in the 3D viewport ("Show in 3D"), owned by the CAD window. */
+  /** The failed DFM check shown in the 3D viewport (the worst one on its own, or "Show in 3D"), owned by the CAD window. */
   highlight: Highlight | null;
   onHighlight: (highlight: Highlight | null) => void;
 }
@@ -59,6 +59,8 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
   const [tooLarge, setTooLarge] = useState<string | null>(null);
 
   const fileInput = useRef<HTMLInputElement>(null);
+  /** The file whose worst DFM problem was already shown on its own: once per file, so "Hide in 3D" sticks. */
+  const autoShownFor = useRef<string | null>(null);
 
   const upload = useUploadFile();
   const file = useFileStatus(fileId, token);
@@ -70,6 +72,15 @@ export function PluginPanel({ token, identity, account, notifications, onFileCho
   const qty = Number(quantity);
   const qtyValid = Number.isInteger(qty) && qty >= MIN_QUANTITY && qty <= MAX_QUANTITY;
   const process = MATERIALS.find((m) => m.value === material)!.process;
+
+  // When the analysis arrives, show its worst failed check on the part without waiting for a click.
+  // Only the colours change, not the view, so the camera doesn't jump while someone turns the part. The
+  // exception is the build volume: the viewer steps back to the iso view so the whole box fits.
+  useEffect(() => {
+    if (!analysis || !fileId || autoShownFor.current === fileId) return;
+    autoShownFor.current = fileId;
+    onHighlight(autoHighlight(analysis));
+  }, [analysis, fileId, onHighlight]);
 
   function pickFile(picked: File | null) {
     setFileId(null);

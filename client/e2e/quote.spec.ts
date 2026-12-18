@@ -46,13 +46,19 @@ test('a sample part button runs the same upload → DFM → quote flow', async (
   const closedSolid = page.locator('.check', { hasText: 'Closed solid' });
   await expect(closedSolid).toHaveClass(/check-warning/, { timeout: 20_000 });
   await expect(page.getByLabel('DFM checks')).toContainText('4/5 passed');
-  await closedSolid.getByRole('button', { name: 'Show in 3D' }).click();
+  // The worst failed check shows on the part by itself, no click needed.
   await expect(box).toHaveAttribute('data-highlight', 'NOT_WATERTIGHT');
-  await expect(closedSolid.getByRole('button', { name: 'Hide in 3D' })).toHaveAttribute('aria-pressed', 'true');
+  const hide = closedSolid.getByRole('button', { name: 'Hide in 3D' });
+  await expect(hide).toHaveAttribute('aria-pressed', 'true');
+  await expect(closedSolid).toContainText('The open edges show in red.');
+  // Hidden stays hidden for this file: the next status poll or the quote doesn't bring it back.
+  await hide.click();
+  await expect(box).toHaveAttribute('data-highlight', 'none');
   const getQuote = page.getByRole('button', { name: 'Get quote' });
   await expect(getQuote).toBeEnabled();
   await getQuote.click();
   await expect(page.locator('.total')).toHaveText(/^\$\d+\.\d{2}$/, { timeout: 20_000 });
+  await expect(box).toHaveAttribute('data-highlight', 'none');
 
   // The long bar is too big for the printer: a DFM error, so no quote.
   await page.getByRole('button', { name: 'Bar 400 × 20 × 20 mm' }).click();
@@ -60,11 +66,12 @@ test('a sample part button runs the same upload → DFM → quote flow', async (
   await expect(page.getByRole('button', { name: 'Get quote' })).toBeDisabled();
   const buildVolume = page.locator('.check', { hasText: 'Fits the build volume' });
   await expect(buildVolume).toHaveClass(/check-error/);
-  await buildVolume.getByRole('button', { name: 'Show in 3D' }).click(); // a new file cleared the last highlight
+  // A new file is shown again by itself, even though the last one was hidden.
   await expect(page.getByRole('img', { name: '3D preview of bar_400x20x20mm.stl' })).toHaveAttribute('data-highlight', 'EXCEEDS_BUILD_VOLUME');
+  await expect(buildVolume.getByRole('button', { name: 'Hide in 3D' })).toBeVisible();
 });
 
-test('wall thickness: the thin wall is painted red, the thick bracket passes', async ({ page }) => {
+test('wall thickness: the thin wall is painted red by itself, the thick bracket passes', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Thin-wall bracket' }).click();
   const thin = page.getByRole('img', { name: '3D preview of l_bracket_thin_wall.stl' });
@@ -75,15 +82,16 @@ test('wall thickness: the thin wall is painted red, the thick bracket passes', a
   await expect(walls).toHaveClass(/check-warning/, { timeout: 20_000 });
   await expect(page.getByLabel('DFM checks')).toContainText('4/5 passed');
   await expect(walls).toContainText('thinnest 0.6 mm');
-  await walls.getByRole('button', { name: 'Show in 3D' }).click();
-  await expect(thin).toHaveAttribute('data-highlight', 'THIN_WALLS');
+  await expect(thin).toHaveAttribute('data-highlight', 'THIN_WALLS'); // shown by itself
   await expect(thin).toHaveAttribute('data-thin-triangles', /^[1-9]\d*$/); // the map lined up with the file
   await expect(walls).toContainText('Walls under 1 mm show in red.');
   await expect(page.getByRole('button', { name: 'Get quote' })).toBeEnabled(); // a warning: still quoted
 
   await page.getByRole('button', { name: 'Thick-wall bracket' }).click();
   await expect(page.getByLabel('DFM checks')).toContainText('5/5 passed', { timeout: 20_000 });
-  await expect(page.getByRole('img', { name: '3D preview of l_bracket_thick_wall.stl' })).toHaveAttribute('data-thin-triangles', '0');
+  const thick = page.getByRole('img', { name: '3D preview of l_bracket_thick_wall.stl' });
+  await expect(thick).toHaveAttribute('data-thin-triangles', '0');
+  await expect(thick).toHaveAttribute('data-highlight', 'none'); // all passed: nothing to show
 });
 
 test('a file over 25 MB is refused in the browser, before anything is sent', async ({ page }) => {

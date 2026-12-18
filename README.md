@@ -22,8 +22,9 @@ open the sample parts or their own STL in that viewer; nothing is sent to the AP
 After sign-in, the same sample buttons sit beside the file picker and run the full upload → DFM → quote flow.
 The viewport has CAD-style tools: fit and zoom, Iso/Front/Top/Right views, display modes (shaded,
 edges, wireframe, X-ray), a section plane with a slider, and a dimensions bar (mm and inches). The
-plugin panel lists every DFM check with its outcome, and **Show in 3D** marks a failed one in the
-viewport (open edges in red, the build volume as a box, loose bodies in amber). The backend runs on
+plugin panel lists every DFM check with its outcome, and the worst failed one is marked on the part as
+soon as the analysis arrives, no click needed (open edges or thin walls in red, the build volume as a
+box, loose bodies in amber). **Hide in 3D** / **Show in 3D** hides it or switches to another check. The backend runs on
 AWS serverless (API Gateway, Lambda, S3, SQS, DynamoDB) and also fully locally with no AWS account.
 
 ## See it
@@ -142,12 +143,17 @@ yet, 422 validation or idempotency mismatch. Interactive docs at `/docs` when ru
   the far side is the wall thickness there. Only numpy (the Lambda package has no ray-casting library),
   kept fast by three limits: rays stop at 10 mm (thicker counts as "thick"), a grid buckets the triangles
   by location so a ray only tests its neighbours, and huge triangles (big flat faces) sit on a short side
-  list. The result is one byte per triangle, stored with the analysis, so "Show in 3D" paints thin spots
+  list. The result is one byte per triangle, stored with the analysis, so the viewer paints thin spots
   red without re-measuring. One 1 mm limit for every material, because the analysis runs once per file,
   before a material is chosen. Measured against the worker's limits (Lambda image, 1024 MB): a
   1M-triangle STL takes about 25 s and fits in memory, with room to spare now that uploads stop at
   25 MB (about 520k triangles). Past 250k triangles a fixed sample of rays is used and the map isn't
   stored (a DynamoDB item holds 400 KB); a pass then says "Passed on a sample of N of M triangles."
+- **Problems show on the part by themselves, one at a time.** A red patch on the part reads faster than a
+  line in a list, so the worst failed check (errors first) is painted as soon as the analysis arrives.
+  Only one, because open edges and thin walls are both red. Once hidden it stays hidden for that file,
+  and an unreliable thickness map is only shown on request: the viewer doesn't paint red on its own
+  that it can't vouch for.
   Faces pointing inward make the result unreliable, and the check says so.
 - **Dead-letter queues.** After 3 failed tries a message moves to a DLQ instead of retrying forever.
   The SQS triggers report partial batch failures, so one bad message doesn't retry the whole batch.
@@ -196,7 +202,7 @@ Try it in the browser:
 | Same part, switched to resin × 30 | $38.50, 4 days, instantly (the log says `priced without touching geometry`) |
 | `api/samples/open_box_10mm.stl` | "not watertight" warning, still quoted |
 | `api/samples/bar_400x20x20mm.stl` | "exceeds build volume" error, no quote |
-| `api/samples/l_bracket_thin_wall.stl`, then **Show in 3D** on "Walls at least 1 mm thick" | the 0.6 mm wall turns red; still quoted |
+| `api/samples/l_bracket_thin_wall.stl` | the 0.6 mm wall turns red by itself; still quoted |
 | `api/samples/l_bracket_thick_wall.stl` | 2 mm wall, all 5 checks pass |
 | **Debug** → switch to bob @ globex | the same file and quote now return 404 |
 

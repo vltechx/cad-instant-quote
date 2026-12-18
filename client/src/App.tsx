@@ -19,7 +19,7 @@ const isStl = (file: File) => file.name.toLowerCase().endsWith('.stl');
 
 interface ViewportProps {
   file: File | null;
-  /** A failed DFM check to show in 3D (from the plugin panel's "Show in 3D"). */
+  /** A failed DFM check to show in 3D (the panel picks the worst one on its own; "Show in 3D" switches). */
   highlight?: Highlight | null;
 }
 

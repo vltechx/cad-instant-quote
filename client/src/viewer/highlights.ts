@@ -1,7 +1,7 @@
-// What "Show in 3D" draws for each failed DFM check. No three.js here, so the plugin panel (main chunk)
+// What "Show in 3D" draws for each failed DFM check, and which one is shown without a click. No three.js here, so the plugin panel (main chunk)
 // can read it without pulling in the lazily loaded viewer.
 
-import type { WallThickness, WarningCode } from '../api/types';
+import type { Analysis, WallThickness, WarningCode } from '../api/types';
 
 /** A failed check to show in the viewport, with the data its picture needs. */
 export interface Highlight {
@@ -28,6 +28,23 @@ export function highlightHint(code: WarningCode, walls?: WallThickness | null): 
   if (!walls.reliable) notes.push('Some faces point inward, so this map is unreliable.');
   if (walls.sampled) notes.push('Only a sample of the triangles was measured.');
   return notes.join(' ');
+}
+
+/**
+ * The failed check to show in 3D as soon as the analysis arrives, without a click: the most serious one
+ * (errors before warnings, then in checklist order). Only one at a time: open edges and thin walls are
+ * both red, so showing several would be confusing. Null if every check passed.
+ * A thickness map that is unreliable (some faces point inward) or wasn't kept stays on demand: we don't
+ * paint red on our own that we can't vouch for.
+ */
+export function autoHighlight(analysis: Analysis): Highlight | null {
+  const walls = analysis.wall_thickness;
+  const failed = analysis.checks?.length
+    ? analysis.checks.filter((c) => c.status !== 'passed').map((c) => ({ code: c.code, error: c.status === 'error' }))
+    : analysis.warnings.map((w) => ({ code: w.code, error: w.severity === 'error' })); // dfm-v1: no checks list
+  const showable = failed.filter((f) => f.code !== 'THIN_WALLS' || (walls?.reliable && walls.values));
+  const pick = showable.find((f) => f.error) ?? showable[0];
+  return pick ? { code: pick.code, wallThickness: walls } : null;
 }
 
 /** Decode a thickness map: one byte per triangle (see WallThickness.values). */
